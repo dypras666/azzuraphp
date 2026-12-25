@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,16 +19,26 @@ func tulisBerkas(t testing.TB, f, isi string) {
 	}
 }
 
+func mintaUji(alamat string) *permintaan {
+	r := &permintaan{ip: "192.0.2.1", port: "1234", sini: "192.0.2.2", portSini: "80"}
+	if n := r.urai("GET " + alamat + " HTTP/1.1\r\nHost: contoh.test\r\n"); n != 0 {
+		panic(n)
+	}
+	return r
+}
+
 // TestCatatanHt: .htaccess yang baru dibuat, diubah, dan dihapus terbaca paling lama satu detik kemudian, tanpa menyalakan ulang.
 func TestCatatanHt(t *testing.T) {
 	s, _ := situsUji(t, 1, "web/a/x.txt")
 	h := filepath.Join(s.folder, "a", ".htaccess")
+	u := s.buka(t)
 	kode := func() int {
-		w := httptest.NewRecorder()
-		s.ServeHTTP(w, httptest.NewRequest("GET", "/a/x.txt", nil))
-		return w.Code
+		r, _ := minta(t, "GET", u+"/a/x.txt", nil)
+		return r.StatusCode
 	}
 	sedetik := func() {
+		s.kunci.Lock()
+		defer s.kunci.Unlock()
 		for _, c := range s.catatanHt {
 			c.dicek = c.dicek.Add(-lamaCatatan)
 		}
@@ -44,8 +53,13 @@ func TestCatatanHt(t *testing.T) {
 	if sedetik(); kode() != 403 {
 		t.Error(".htaccess baru tidak terbaca")
 	}
-	lama := s.catatanHt["/a"].isi
-	if sedetik(); kode() != 403 || s.catatanHt["/a"].isi != lama {
+	isi := func() *aturan {
+		s.kunci.Lock()
+		defer s.kunci.Unlock()
+		return s.catatanHt["/a"].isi
+	}
+	lama := isi()
+	if sedetik(); kode() != 403 || isi() != lama {
 		t.Error("yang tidak berubah tidak perlu diurai lagi")
 	}
 	tulisBerkas(t, h, "Require all granted")
@@ -76,9 +90,8 @@ func TestCatatanHt(t *testing.T) {
 	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		s, _ := situsUji(t, 1, "web/x.txt", "web/.htaccess")
 		_ = os.Chmod(filepath.Join(s.folder, ".htaccess"), 0)
-		w := httptest.NewRecorder()
-		if s.ServeHTTP(w, httptest.NewRequest("GET", "/x.txt", nil)); w.Code != 500 {
-			t.Errorf(".htaccess yang tidak bisa dibaca: %d", w.Code)
+		if r, _ := minta(t, "GET", s.buka(t)+"/x.txt", nil); r.StatusCode != 500 {
+			t.Errorf(".htaccess yang tidak bisa dibaca: %d", r.StatusCode)
 		}
 	}
 
@@ -124,20 +137,19 @@ func TestAsalPengunjung(t *testing.T) {
 		{"/tulis/x.txt", "127.0.0.1:9", "", "https", 200, ""},
 		{"/tulis/keluar", "127.0.0.1:9", "", "https", 302, "/ip/x.txt"}, // situs sendiri: cukup alamat pendeknya
 	} {
-		w, r := httptest.NewRecorder(), httptest.NewRequest("GET", x.jalur, nil)
-		r.Host, r.RemoteAddr = "contoh.test", x.dari
+		h := []string{"Host", "contoh.test"}
 		if x.cf != "" {
-			r.Header.Set("Cf-Connecting-Ip", x.cf)
+			h = append(h, "Cf-Connecting-Ip", x.cf)
 		}
 		if x.proto != "" {
-			r.Header.Set("X-Forwarded-Proto", x.proto)
+			h = append(h, "X-Forwarded-Proto", x.proto)
 		}
-		s.ServeHTTP(w, r)
-		if w.Code != x.kode || w.Header().Get("Location") != x.alih {
-			t.Errorf("%+v: %d %q", x, w.Code, w.Header().Get("Location"))
+		r, _ := minta(t, "GET", s.lewat(t, x.dari)+x.jalur, nil, h...)
+		if r.StatusCode != x.kode || r.Header.Get("Location") != x.alih {
+			t.Errorf("%+v: %d %q", x, r.StatusCode, r.Header.Get("Location"))
 		}
-		if mau := x.cf; strings.HasPrefix(x.jalur, "/tulis") && w.Header().Get("X-Ip") != "127.0.0.1"+mau {
-			t.Errorf("%+v: %q", x, w.Header().Get("X-Ip"))
+		if mau := x.cf; strings.HasPrefix(x.jalur, "/tulis") && r.Header.Get("X-Ip") != "127.0.0.1"+mau {
+			t.Errorf("%+v: %q", x, r.Header.Get("X-Ip"))
 		}
 	}
 }
@@ -192,8 +204,8 @@ func FuzzHtaccess(f *testing.F) {
 		s := &situs{folder: folder, log: &strings.Builder{}, catatanHt: map[string]*catatanFolder{}}
 		a := uraiAturan(isi, folder+"/", func(int, string) {})
 		s.catatanHt[""] = &catatanFolder{dicek: time.Now().Add(time.Hour), isi: a}
-		r := httptest.NewRequest("GET", "/", nil)
-		r.URL.Path, r.URL.RawQuery = jalur, args
+		r := mintaUji("/")
+		r.jalur, r.args = jalur, args
 		p := &putaran{s: s, r: r, asal: asalnya(r)}
 		x := p.jalankan(rapikan(jalur), args, 200)
 		if y := p.at.galat[x.status]; y != "" && y != "default" {
@@ -211,11 +223,11 @@ func FuzzHtaccess(f *testing.F) {
 		}
 		x.aturan, x.env = p.at, p.env
 		_ = s.param(nil, r, &x, 0)
-		h := httptest.NewRecorder()
+		var h kepala
 		for i := range p.at.kepala {
-			p.at.kepala[i].terapkan(h.Header(), p.env)
+			p.at.kepala[i].terapkan(&h, p.env)
 		}
-		p.at.pasangUmur(h.Header())
+		p.at.pasangUmur(&h)
 	})
 }
 
@@ -238,7 +250,7 @@ func BenchmarkAturan(b *testing.B) {
 		for _, jalur := range []string{"/", "/produk/lihat/12", "/css/app.css"} {
 			b.Run(strings.ReplaceAll(nama, " ", "-")+jalur, func(b *testing.B) {
 				b.ReportAllocs()
-				r := httptest.NewRequest("GET", jalur, nil)
+				r := mintaUji(jalur)
 				for b.Loop() {
 					j := s.telusuri(jalur)
 					if len(j.aturan) == 0 {

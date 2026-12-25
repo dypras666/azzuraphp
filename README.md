@@ -90,6 +90,8 @@ WantedBy=multi-user.target
 
 Dengan `KillMode=mixed`, permintaan yang sedang dikerjakan diselesaikan dulu sebelum layanannya berhenti. Variabel lingkungan di layanannya bisa dibaca PHP lewat `getenv()` dan `$_ENV`.
 
+Kalau MariaDB atau MySQL ada di mesin yang sama, isi alamat databasenya dengan `localhost`, bukan `127.0.0.1`. PHP lalu memakai soket Unix. Di aplikasi kasir tadi, CPU seluruh aplikasinya turun 7 sampai 14%.
+
 ## Pilihan
 
 | Pilihan | Bawaan | Arti |
@@ -105,6 +107,8 @@ Dengan `KillMode=mixed`, permintaan yang sedang dikerjakan diselesaikan dulu seb
 | `-d nama=nilai` | | Setelan php.ini tambahan, boleh diulang |
 
 Setelan PHP juga bisa ditulis di berkas `.user.ini` di folder webnya.
+
+Satu permintaan paling banyak membawa 32 KB alamat, kuki, dan kepala lain. Kalau semua pekerja sibuk, 256 permintaan berikutnya antre paling lama satu menit.
 
 Di belakang Cloudflare Tunnel, alamat pengunjung dan HTTPS dibaca dari `CF-Connecting-IP` dan `X-Forwarded-Proto`. Keduanya hanya dipercaya kalau datang dari mesin yang sama.
 

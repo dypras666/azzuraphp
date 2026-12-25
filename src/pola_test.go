@@ -29,16 +29,32 @@ func TestPolaSendiri(t *testing.T) {
 			t.Errorf("%q: %v", s, err)
 			return
 		}
-		for _, y := range teks {
+		p, err := buatPola(s, samaBesar)
+		if err != nil {
+			t.Errorf("%q: %v", s, err)
+			return
+		}
+		for _, y := range append(teks, strings.NewReplacer(`^`, "", `$`, "", `\`, "").Replace(s)) {
 			a, habis := x.cariSendiri(y)
-			if b := re.FindStringSubmatchIndex(y); !habis && !slices.Equal(a, b) {
+			b := re.FindStringSubmatchIndex(y)
+			if !habis && !slices.Equal(a, b) {
 				t.Errorf("%q di %q: %v, harusnya %v", s, y, a, b)
 			} else if habis {
 				terlalu++
 			}
+			if c := p.cari(y); !slices.Equal(c, b) || (c == nil) != (b == nil) {
+				t.Errorf("%q di %q: jalan pintasnya memberi %v, harusnya %v", s, y, c, b)
+			}
 		}
 	}
-	for _, s := range []string{``, `.`, `^`, `$`, `^$`, `.*`, `^(.*)$`, `^(.+)/$`, `^index\.php$`, `^produk/([0-9]+)/?$`, `^(\w+)/(\d+)/?$`, `a|b|ab`, `(a|ab)(c|bcd)?`,
+	for _, s := range []string{``, `^`, `.`, `.*`, `^.*`, `^.*$`, `(.*)`, `^(.*)`, `(.*)$`, `^(.*)$`, `^index\.php$`, `^a$`, `^aaa bbb$`, `^produk/12$`, `^a\.b\-c\_d$`, `^wp-content\/x$`} {
+		banding(s, false)
+		banding(s, true)
+		if p, _ := buatPola(s, false); p == nil || p.mudah == 0 {
+			t.Errorf("%q masih memakai mesin regex", s)
+		}
+	}
+	for _, s := range []string{`$`, `^$`, `^(.+)/$`, `^index.php$`, `^index\.php`, `^a+$`, `^a|b$`, `^produk/([0-9]+)/?$`, `^(\w+)/(\d+)/?$`, `a|b|ab`, `(a|ab)(c|bcd)?`,
 		`a*?b`, `a+?`, `(a+)(a*)`, `^([^/]+)/([^/.]+)/?$`, `[^\.]+`, `[a-c]+`, `[]a]+`, `[^]a]+`, `[a\]-]+`, `[-a]+`, `[a-]+`, `[\w.-]+`, `[[:alpha:]]+`, `[^[:digit:]]+`, `[[:^space:]]+`,
 		`a{2}`, `a{2,}`, `a{1,2}?`, `(ab){1,2}`, `a{,2}`, `x{`, `\bb`, `\Ba`, `\Aa`, `b\z`, `(?:ab)+`, `(?i)PHP$`, `(?i:php)$`, `(?-s).+`, `(?m)^y`, `(?m)x$`, `\x2e`, `\x{2e}`, `\.(jpe?g|png|gif)$`,
 		`(?P<n>a)b`, `(?<n>a)b`, `\Q.\Eb`, `\Qa.`, `[\d-]+`, `\/`, `[\/]`, `\t| `, `\S+$`, `\D+`, `\W`, `[\s\S]*`, `(a)|(b)`, `((a)|(b))+`, `()`, `(|a)b`} {

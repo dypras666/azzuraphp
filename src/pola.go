@@ -7,15 +7,31 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // pola adalah satu regex di .htaccess. Apache memakai regex ala Perl. Hampir semuanya dikerjakan pustaka Go, yang waktunya
 // terjamin. Yang memakai fitur di luar itu, misalnya (?!...) dan \1, dikerjakan pencocok di berkas ini.
 type pola struct {
-	re   *regexp.Regexp
-	inti simpul
-	grup int // banyaknya kelompok
+	re     *regexp.Regexp
+	inti   simpul
+	grup   int // banyaknya kelompok
+	mudah  int8
+	persis string
 }
+
+// Pola yang paling sering dipakai tidak perlu mesin regex.
+const (
+	polaAwal   int8 = iota + 1 // ^, cocok dengan apa saja
+	polaIsi                    // titik, cocok dengan yang tidak kosong
+	polaSemua                  // .*
+	polaSalin                  // ^(.*)$
+	polaPersis                 // ^index\.php$
+)
+
+var polaMudah = map[string]int8{"": polaAwal, "^": polaAwal, ".": polaIsi, ".*": polaSemua, "^.*$": polaSemua, "^.*": polaSemua, "(.*)": polaSalin, "^(.*)$": polaSalin, "^(.*)": polaSalin, "(.*)$": polaSalin}
+
+var polaTetap = regexp.MustCompile(`^\^((?:[\w/ -]|\\[./_-])+)\$$`)
 
 const (
 	maksLangkah = 100_000 // satu pencarian, supaya alamat yang sengaja dibuat rumit tidak menghabiskan CPU
@@ -30,7 +46,11 @@ func buatPola(s string, samaBesar bool) (*pola, error) {
 		awal = "(?is)"
 	}
 	if re, err := regexp.Compile(awal + s); err == nil {
-		return &pola{re: re}, nil
+		p := &pola{re: re, mudah: polaMudah[s]}
+		if m := polaTetap.FindStringSubmatch(s); m != nil && !samaBesar {
+			p.mudah, p.persis = polaPersis, strings.ReplaceAll(m[1], `\`, "")
+		}
+		return p, nil
 	}
 	return uraiPola(s, samaBesar)
 }
@@ -52,6 +72,25 @@ func uraiPola(s string, samaBesar bool) (*pola, error) {
 
 // cari memberi letak kecocokan pertama beserta kelompoknya, dengan susunan yang sama dengan regexp. nil: tidak cocok.
 func (p *pola) cari(s string) []int {
+	switch p.mudah {
+	case polaAwal:
+		return []int{0, 0}
+	case polaIsi:
+		if s == "" {
+			return nil
+		}
+		_, n := utf8.DecodeRuneInString(s)
+		return []int{0, n}
+	case polaSemua:
+		return []int{0, len(s)}
+	case polaSalin:
+		return []int{0, len(s), 0, len(s)}
+	case polaPersis:
+		if s != p.persis {
+			return nil
+		}
+		return []int{0, len(s)}
+	}
 	if p.re != nil {
 		return p.re.FindStringSubmatchIndex(s)
 	}

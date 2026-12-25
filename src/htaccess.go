@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net/http"
 	"net/netip"
 	"os"
 	"path"
@@ -137,11 +136,11 @@ func gabungkan(l []*aturan, nama string) *aturan {
 
 // jejak adalah hasil menelusuri satu alamat dari folder web ke bawah.
 type jejak struct {
-	nama   string      // letaknya di disk, sampai bagian pertama yang tidak ada
-	sisa   string      // alamat di belakangnya
-	folder bool        // nama adalah folder
-	st     os.FileInfo // nil: tidak ada, atau folder
-	aturan []*aturan   // .htaccess dari folder web sampai ke foldernya
+	nama   string     // letaknya di disk, sampai bagian pertama yang tidak ada
+	sisa   string     // alamat di belakangnya
+	folder bool       // nama adalah folder
+	st     keterangan // kosong: tidak ada, atau folder
+	aturan []*aturan  // .htaccess dari folder web sampai ke foldernya
 }
 
 // catatanFolder menyimpan .htaccess yang sudah dibaca. Folder yang tidak punya juga dicatat, supaya disk tidak ditanya terus.
@@ -176,7 +175,7 @@ func (s *situs) telusuri(jalur string) (j jejak) {
 		var a *aturan
 		if n < len(jalur) {
 			a, j.folder, j.st = s.folderIni(jalur[:n])
-		} else if _, j.st = s.stat(jalur); j.st != nil && j.st.IsDir() {
+		} else if _, j.st = s.stat(jalur); j.st.folder() {
 			a, j.folder, j.st = s.folderIni(jalur)
 		}
 		if a != nil {
@@ -191,16 +190,16 @@ func (s *situs) telusuri(jalur string) (j jejak) {
 }
 
 // folderIni memberi isi .htaccess di satu folder. st terisi kalau yang ada di situ ternyata bukan folder.
-func (s *situs) folderIni(jalur string) (a *aturan, folder bool, st os.FileInfo) {
+func (s *situs) folderIni(jalur string) (a *aturan, folder bool, st keterangan) {
 	s.kunci.Lock()
 	defer s.kunci.Unlock()
 	kini := time.Now()
 	c := s.catatanHt[jalur]
 	if c != nil && kini.Sub(c.dicek) < lamaCatatan {
-		return c.isi, true, nil
+		return c.isi, true, st
 	}
 	if jalur != "" {
-		if _, st = s.stat(jalur); st == nil || !st.IsDir() {
+		if _, st = s.stat(jalur); !st.folder() {
 			delete(s.catatanHt, jalur)
 			return nil, false, st
 		}
@@ -215,12 +214,12 @@ func (s *situs) folderIni(jalur string) (a *aturan, folder bool, st os.FileInfo)
 	c.dicek = kini
 	nama, st := s.stat(jalur + "/.htaccess")
 	switch {
-	case st == nil || !st.Mode().IsRegular():
+	case !st.biasa():
 		c.isi, c.ubah, c.besar = nil, time.Time{}, 0
-	case c.isi == nil || !st.ModTime().Equal(c.ubah) || st.Size() != c.besar:
-		c.isi, c.ubah, c.besar = s.bacaAturan(nama, jalur), st.ModTime(), st.Size()
+	case c.isi == nil || !st.ubah.Equal(c.ubah) || st.besar != c.besar:
+		c.isi, c.ubah, c.besar = s.bacaAturan(nama, jalur), st.ubah, st.besar
 	}
-	return c.isi, true, nil
+	return c.isi, true, keterangan{}
 }
 
 func (s *situs) bacaAturan(nama, jalur string) *aturan {
@@ -244,7 +243,7 @@ func (s *situs) bacaAturan(nama, jalur string) *aturan {
 // putaran mencocokkan satu permintaan dengan .htaccess. Alamatnya bisa diganti beberapa kali sebelum ketemu jawabannya.
 type putaran struct {
 	s    *situs
-	r    *http.Request
+	r    *permintaan
 	asal asal
 	jejak
 	ditelusuri bool   // jejaknya sudah ada
@@ -288,7 +287,7 @@ func (p *putaran) jalankan(uri, args string, status int) (t tujuan) {
 		}
 		if n == maksAlih {
 			p.s.catat(p.r, ".htaccess mengganti alamatnya terus-menerus")
-			return tujuan{status: http.StatusInternalServerError}
+			return tujuan{status: 500}
 		}
 		dari, dariArgs = p.uri, args
 		args, uri = p.args, rapikan(ulang)
@@ -327,7 +326,7 @@ func (p *putaran) langkah(uri string, sub bool) (t tujuan, ulang string) {
 		}
 	}
 	if p.at.salah {
-		return tujuan{status: http.StatusInternalServerError}, ""
+		return tujuan{status: 500}, ""
 	}
 	if !sub {
 		for i := range p.at.tandai {
@@ -385,13 +384,13 @@ func (p *putaran) tambahGaris(args string) tujuan {
 		!p.mandiri && !slices.ContainsFunc(p.halamanDepan(), func(x string) bool { return p.s.berkasAda(p.didalam(x)) }) {
 		return tujuan{}
 	}
-	return tujuan{status: http.StatusMovedPermanently, alih: p.lokasi(lolosJalur(p.uri+"/") + sambungQuery(args))}
+	return tujuan{status: 301, alih: p.lokasi(lolosJalur(p.uri+"/") + sambungQuery(args))}
 }
 
 // akhiri memilih berkas untuk alamat yang sudah tidak diganti lagi.
 func (p *putaran) akhiri() (t tujuan, ulang string) {
 	if tertutup(p.uri) {
-		return tujuan{status: http.StatusNotFound}, ""
+		return tujuan{status: 404}, ""
 	}
 	coba := func(uri string) bool { // halaman depan folder dan halaman cadangan ikut aturannya sendiri
 		if !p.s.berkasAda(uri) {
@@ -425,17 +424,17 @@ func (p *putaran) akhiri() (t tujuan, ulang string) {
 			}
 		}
 		if t.status == 0 {
-			t.status = http.StatusForbidden // daftar isi folder tidak pernah ditampilkan
+			t.status = 403 // daftar isi folder tidak pernah ditampilkan
 		}
-	case p.st != nil && (p.sisa == "" || kodePHP(p.nama)):
+	case p.st.ada && (p.sisa == "" || kodePHP(p.nama)):
 		return p.berkasIni(), ""
 	default:
 		if cadangan() {
 			return t, ulang
 		}
-		t.status = cmp.Or(t.status, http.StatusNotFound)
+		t.status = cmp.Or(t.status, 404)
 		if path.Ext(p.uri) == ".php" {
-			return tujuan{status: http.StatusNotFound}, ""
+			return tujuan{status: 404}, ""
 		}
 	}
 	if !p.mandiri && !p.sub && coba(skripDepan) {
@@ -447,7 +446,7 @@ func (p *putaran) akhiri() (t tujuan, ulang string) {
 func (p *putaran) berkasIni() tujuan {
 	t, x := p.s.layani(p.nama[len(p.s.folder):], p.jejak), strings.ToLower(path.Ext(p.nama))
 	if p.at.tertutup[x] || t.skrip != "" && p.at.mesinPHP == tidak || t.berkas != "" && p.at.tertutup[semuaAkhiran] {
-		return tujuan{status: http.StatusForbidden}
+		return tujuan{status: 403}
 	}
 	return t
 }
@@ -462,7 +461,7 @@ func sambungQuery(args string) string {
 // lokasi menyiapkan kepala Location. Alamat ke situs ini sendiri dipendekkan, supaya tetap benar di belakang proxy.
 func (p *putaran) lokasi(s string) string {
 	if n := skema(s); n > 0 && strings.EqualFold(s[:n], p.asal.skema+"://") {
-		if i := strings.IndexAny(s[n:]+"/", "/?#"); strings.EqualFold(s[n:min(n+i, len(s))], p.r.Host) {
+		if i := strings.IndexAny(s[n:]+"/", "/?#"); strings.EqualFold(s[n:min(n+i, len(s))], p.r.host) {
 			if s = s[min(n+i, len(s)):]; !strings.HasPrefix(s, "/") {
 				s = "/" + s
 			}
@@ -564,16 +563,16 @@ func (a *tandaEnv) pasang(p *putaran) {
 	case "server_addr":
 		nilai = p.asal.sini
 	case "request_method":
-		nilai = p.r.Method
+		nilai = p.r.metode
 	case "request_protocol":
-		nilai = p.r.Proto
+		nilai = p.r.protokol
 	case "request_uri":
 		nilai = p.uri
 	default:
 		if a.nama != nil {
-			for k := range p.r.Header {
-				if a.nama.cari(k) != nil {
-					nilai = p.kepala(k)
+			for _, x := range p.r.kepala {
+				if a.nama.cari(x.nama) != nil {
+					nilai = p.kepala(x.nama)
 				}
 			}
 		} else if nilai = p.kepala(a.asal); nilai == "" {
@@ -601,8 +600,8 @@ func (b *batas) kena(metode string) bool {
 	if b == nil {
 		return true
 	}
-	if metode == http.MethodHead {
-		metode = http.MethodGet
+	if metode == "HEAD" {
+		metode = "GET"
 	}
 	return slices.Contains(b.metode, metode) != b.kecuali
 }
@@ -635,7 +634,7 @@ func (x *syarat) kena(metode string) bool {
 
 // nilai: indukSemua berarti syarat ini di dalam <RequireAll>.
 func (x *syarat) nilai(p *putaran, indukSemua bool) (h hasil) {
-	if !x.kena(p.r.Method) {
+	if !x.kena(p.r.metode) {
 		if indukSemua {
 			return boleh
 		}
@@ -685,11 +684,11 @@ type sumber struct {
 
 func (a *aksesLama) izinkan(p *putaran) bool {
 	kena := func(l []sumber) bool {
-		return slices.ContainsFunc(l, func(x sumber) bool { return x.batas.kena(p.r.Method) && x.cocok(p) })
+		return slices.ContainsFunc(l, func(x sumber) bool { return x.batas.kena(p.r.metode) && x.cocok(p) })
 	}
 	tutup := false
 	for _, x := range a.urut {
-		if x.batas.kena(p.r.Method) {
+		if x.batas.kena(p.r.metode) {
 			tutup = x.tutup
 		}
 	}
@@ -703,13 +702,13 @@ func (a *aksesLama) izinkan(p *putaran) bool {
 func (p *putaran) periksaAkses() int {
 	a := p.at
 	if a.ditutup || a.https && p.asal.skema != "https" {
-		return http.StatusForbidden
+		return 403
 	}
 	if a.lama != nil {
 		if b := a.lama.izinkan(p); b && a.lama.salahSatu {
 			return 0
 		} else if !b && !a.lama.salahSatu {
-			return http.StatusForbidden
+			return 403
 		}
 	}
 	if a.syarat == nil {
@@ -725,9 +724,9 @@ func (p *putaran) periksaAkses() int {
 		if a.syarat.nilai(p, true) == boleh {
 			return 0
 		}
-		return http.StatusUnauthorized
+		return 401
 	}
-	return http.StatusForbidden
+	return 403
 }
 
 // alamatIP membaca bentuk yang diterima Apache: 10.1.2.3, 10.1, 10.0.0.0/8, dan 10.0.0.0/255.0.0.0.
@@ -775,11 +774,11 @@ func (p *putaran) lokal() bool {
 
 // ---- menjawabnya ----
 
-func (s *situs) ikutiAturan(w http.ResponseWriter, r *http.Request, jalur string, j jejak) {
-	p := &putaran{s: s, r: r, asal: asalnya(r), jejak: j, ditelusuri: true}
-	t := p.jalankan(jalur, r.URL.RawQuery, http.StatusOK)
-	if t.status == http.StatusUnauthorized {
-		w.Header().Set("WWW-Authenticate", fmt.Sprintf("Basic realm=%q", cmp.Or(p.at.namaMasuk, "Masuk")))
+func (s *situs) ikutiAturan(j *jawaban, r *permintaan, jalur string, x jejak) {
+	p := &putaran{s: s, r: r, asal: asalnya(r), jejak: x, ditelusuri: true}
+	t := p.jalankan(jalur, r.args, 200)
+	if t.status == 401 {
+		j.kepala.pasang("WWW-Authenticate", fmt.Sprintf("Basic realm=%q", cmp.Or(p.at.namaMasuk, "Masuk")))
 	}
 	if x := p.at.galat[t.status]; x != "" && x != "default" {
 		t = p.halamanGalat(t.status, x)
@@ -787,23 +786,23 @@ func (s *situs) ikutiAturan(w http.ResponseWriter, r *http.Request, jalur string
 	t.args, t.aturan, t.env, t.kuki, t.jenis, t.pengguna, t.asal = p.args, p.at, p.env, p.kuki, p.jenis, p.pengguna, &p.asal
 	t.sendiri = t.skrip == "" && t.berkas == ""
 	for _, x := range t.kuki {
-		w.Header().Add("Set-Cookie", x)
+		j.kepala.tambah("Set-Cookie", x)
 	}
 	if len(p.at.minta) > 0 {
 		p.r = salinPermintaan(p.r)
 		for i := range p.at.minta {
-			p.at.minta[i].terapkan(p.r.Header, p.env)
+			p.at.minta[i].terapkan(&p.r.kepala, p.env)
 		}
 	}
 	if len(p.at.kepala) > 0 || p.at.umurNyala == ya || t.status != 0 && !t.sendiri {
-		w = &penulis{ResponseWriter: w, t: &t}
+		j.t = &t
 	}
-	s.kirim(w, p.r, &t)
+	s.kirim(j, p.r, &t)
 }
 
-func salinPermintaan(r *http.Request) *http.Request {
+func salinPermintaan(r *permintaan) *permintaan {
 	b := *r
-	b.Header = r.Header.Clone()
+	b.kepala = slices.Clone(r.kepala)
 	return &b
 }
 
@@ -811,19 +810,19 @@ func salinPermintaan(r *http.Request) *http.Request {
 func (p *putaran) halamanGalat(status int, isi string) tujuan {
 	switch {
 	case skema(isi) > 0:
-		return tujuan{status: http.StatusFound, alih: p.lokasi(isi)}
+		return tujuan{status: 302, alih: p.lokasi(isi)}
 	case isi[0] != '/':
 		return tujuan{status: status, pesan: isi}
 	}
 	dari, dariArgs := p.uri, p.args
 	p.wariskan(status)
 	p.r = salinPermintaan(p.r)
-	if p.r.Method != http.MethodHead {
-		p.r.Method = http.MethodGet
+	if p.r.metode != "HEAD" {
+		p.r.metode = "GET"
 	}
-	p.r.Body, p.r.ContentLength = http.NoBody, 0
+	p.r.panjang = 0
 	for _, x := range []string{"Range", "If-Range", "If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since", "Content-Type", "Content-Length"} {
-		p.r.Header.Del(x)
+		p.r.kepala.buang(x)
 	}
 	uri, args, _ := strings.Cut(isi, "?")
 	at := p.at

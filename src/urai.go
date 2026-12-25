@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -518,10 +517,10 @@ func (p *pembaca) tulisUlang(nama, sisa string, l []string, t *tulisUlang) error
 }
 
 func (p *pembaca) alihkan(nama string, l []string) error {
-	x := pengalihan{status: http.StatusFound}
+	x := pengalihan{status: 302}
 	switch nama {
 	case "redirectpermanent":
-		x.status = http.StatusMovedPermanently
+		x.status = 301
 	case "redirect", "redirectmatch":
 		n, ada := statusAlih[strings.ToLower(l[0])]
 		if !ada && l[0] != "" && l[0][0] >= '0' && l[0][0] <= '9' {
@@ -676,7 +675,7 @@ func (p *pembaca) require(l []string) (*syarat, error) {
 		for _, s := range isi {
 			b.metode = append(b.metode, strings.ToUpper(s))
 		}
-		kalau(func(p *putaran) bool { return b.kena(p.r.Method) })
+		kalau(func(p *putaran) bool { return b.kena(p.r.metode) })
 	case "valid-user":
 		pengguna(func(string) bool { return true })
 	case "user":

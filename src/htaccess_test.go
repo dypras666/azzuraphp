@@ -10,7 +10,6 @@ import (
 	"maps"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -224,6 +223,7 @@ func layaniParam(l net.Listener) {
 			defer c.Close()
 			_ = c.SetDeadline(time.Now().Add(20 * time.Second))
 			var mentah []byte
+			mulai := false // seperti di PHP, rekaman kosong sebelum permintaannya dilewati
 			for k := make([]byte, 8); ; {
 				if _, err := io.ReadFull(c, k); err != nil {
 					return
@@ -233,9 +233,11 @@ func layaniParam(l net.Listener) {
 					return
 				}
 				isi = isi[:binary.BigEndian.Uint16(k[4:])]
-				if k[1] == 4 {
+				if k[1] == 1 {
+					mulai = true
+				} else if k[1] == 4 {
 					mentah = append(mentah, isi...)
-				} else if k[1] == 5 && len(isi) == 0 {
+				} else if k[1] == 5 && len(isi) == 0 && mulai {
 					break
 				}
 			}
@@ -306,11 +308,9 @@ func TestHtaccess(t *testing.T) {
 			t.Fatal(err)
 		}
 		go layaniParam(p)
-		x := httptest.NewUnstartedServer(s)
-		x.Config = buatPelayan(s)
-		x.Start()
+		u := strings.TrimPrefix(s.buka(t), "http://")
 		for _, m := range k.minta {
-			m.ini = m.tanya(t, x.Listener.Addr().String(), hostKasus(i), s.folder)
+			m.ini = m.tanya(t, u, hostKasus(i), s.folder)
 			if !tulis && m.ini != m.mau {
 				t.Errorf("%s: %s\n  dapat     %s\n  harusnya  %s", k.nama, m.teks, m.ini, m.mau)
 			}
@@ -323,10 +323,9 @@ func TestHtaccess(t *testing.T) {
 				}
 			}
 		}
-		x.Close()
 		_ = p.Close()
-		if log.Len() > 0 {
-			t.Logf("%s:\n%s", k.nama, log)
+		if x := log.String(); x != "" {
+			t.Logf("%s:\n%s", k.nama, x)
 		}
 	}
 	if tulis {

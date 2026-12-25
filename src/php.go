@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -107,7 +106,7 @@ log_limit = 16384
 listen = %s
 pm = ondemand
 pm.max_children = %d
-pm.process_idle_timeout = 60s
+pm.process_idle_timeout = 50s
 pm.max_requests = 1000
 request_terminate_timeout = 300s
 clear_env = no
@@ -190,9 +189,9 @@ func (s *setelan) jalankan() error {
 	// Pelayannya hanya meneruskan, jadi sampahnya dibuang lebih sering daripada bawaan Go supaya RAM-nya tetap kecil.
 	debug.SetGCPercent(50)
 	runtime.GOMAXPROCS(intiPelayan(s.pekerja, runtime.GOMAXPROCS(0), os.Getenv("GOMAXPROCS") != ""))
-	pelayan := buatPelayan(situs)
+	pelayan := buatPelayan(situs, pintu)
 	gagal := make(chan error, 1)
-	go func() { gagal <- pelayan.Serve(pintu) }()
+	go func() { gagal <- pelayan.layani() }()
 	log.Printf("azzuraphp %s melayani %s di port %d", Versi, s.web, s.port)
 
 	select {
@@ -209,9 +208,7 @@ func (s *setelan) jalankan() error {
 		}
 	case <-henti:
 		// Yang sedang dikerjakan diselesaikan dulu, baru PHP-FPM dihentikan.
-		ctx, batal := context.WithTimeout(context.Background(), lamaHenti)
-		defer batal()
-		_ = pelayan.Shutdown(ctx)
+		pelayan.hentikan(lamaHenti)
 		hentikan(fpm, mati)
 		return nil
 	}

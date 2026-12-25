@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -241,7 +240,7 @@ func buatAturanTulis(s string, syarat []syaratTulis) (a aturanTulis, err error) 
 				n, ada := statusAlih[strings.ToLower(nilai)]
 				if !ada {
 					var err error
-					if n, err = strconv.Atoi(nilai); err != nil || n < 200 || http.StatusText(n) == "" {
+					if n, err = strconv.Atoi(nilai); err != nil || n < 200 || namaStatus(n) == "" {
 						return fmt.Errorf("R=%s bukan kode status", nilai)
 					}
 				}
@@ -418,7 +417,7 @@ func (p *putaran) cocokkan(a *aturanTulis, t *tulisUlang) bool {
 	}
 	if a.alihkan {
 		if n == 0 {
-			p.nama = p.asal.skema + "://" + p.r.Host + p.keAlamat(t, p.nama)
+			p.nama = p.asal.skema + "://" + p.r.host + p.keAlamat(t, p.nama)
 		}
 		p.status = a.status
 		return true
@@ -426,7 +425,7 @@ func (p *putaran) cocokkan(a *aturanTulis, t *tulisUlang) bool {
 	if n > 0 {
 		// Alamat lengkap yang menuju situs ini sendiri tidak perlu lewat pengunjung.
 		host, jalur, _ := strings.Cut(p.nama[n:], "/")
-		if strings.EqualFold(p.nama[:n], p.asal.skema+"://") && strings.EqualFold(host, p.r.Host) {
+		if strings.EqualFold(p.nama[:n], p.asal.skema+"://") && strings.EqualFold(host, p.r.host) {
 			p.nama = "/" + jalur
 		} else {
 			p.status = a.status
@@ -498,7 +497,7 @@ func (p *putaran) uji(c *syaratTulis, k *rujukan) (benar bool) {
 		benar = map[string]bool{"-lt": n < 0, "-le": n <= 0, "-eq": n == 0, "-ne": n != 0, "-gt": n > 0, "-ge": n >= 0}[c.cara]
 	case "-U":
 		j := p.s.telusuri(rapikan("/" + strings.TrimLeft(teks, "/")))
-		benar = j.folder || j.st != nil
+		benar = j.folder || j.st.ada
 	default:
 		benar = p.ujiBerkas(c.cara, teks)
 	}
@@ -510,32 +509,25 @@ func (p *putaran) ujiBerkas(cara, nama string) bool {
 		switch {
 		case cara == "-d":
 			return p.folder
-		case p.st == nil || cara == "-f" || cara == "-F":
-			return p.st != nil && p.st.Mode().IsRegular()
+		case !p.st.ada || cara == "-f" || cara == "-F":
+			return p.st.biasa()
 		}
 	}
 	if !filepath.IsAbs(nama) || strings.IndexByte(nama, 0) >= 0 {
 		return false
 	}
-	baca := os.Stat
-	if cara == "-l" || cara == "-L" || cara == "-h" {
-		baca = os.Lstat
-	}
-	st, err := baca(nama)
-	if err != nil {
-		return false
-	}
+	st := tanyaBerkas(nama, cara != "-l" && cara != "-L" && cara != "-h")
 	switch cara {
 	case "-d":
-		return st.IsDir()
+		return st.folder()
 	case "-s":
-		return st.Mode().IsRegular() && st.Size() > 0
+		return st.biasa() && st.besar > 0
 	case "-x":
-		return st.Mode().IsRegular() && st.Mode()&0o111 != 0
+		return st.biasa() && st.mode&0o111 != 0
 	case "-l", "-L", "-h":
-		return st.Mode()&os.ModeSymlink != 0
+		return st.mode&os.ModeSymlink != 0
 	}
-	return st.Mode().IsRegular()
+	return st.biasa()
 }
 
 // kembangkan mengganti $1, %1, dan %{NAMA}. a diisi untuk alamat pengganti di RewriteRule.
@@ -640,9 +632,9 @@ func (p *putaran) variabel(nama string) string {
 	case "PATH_INFO":
 		return p.sisa
 	case "THE_REQUEST":
-		return r.Method + " " + r.RequestURI + " " + r.Proto
+		return r.metode + " " + r.alamat + " " + r.protokol
 	case "REQUEST_METHOD":
-		return r.Method
+		return r.metode
 	case "HTTPS":
 		if p.asal.skema == "https" {
 			return "on"
@@ -657,7 +649,7 @@ func (p *putaran) variabel(nama string) string {
 	case "SERVER_ADDR":
 		return p.asal.sini
 	case "SERVER_PROTOCOL":
-		return r.Proto
+		return r.protokol
 	case "SERVER_SOFTWARE":
 		return "azzuraphp"
 	case "REMOTE_ADDR", "REMOTE_HOST", "CONN_REMOTE_ADDR":
@@ -693,14 +685,10 @@ func (p *putaran) variabel(nama string) string {
 }
 
 func (p *putaran) kepala(nama string) string {
-	if strings.EqualFold(nama, "Host") {
-		return p.r.Host
+	if samaNama(nama, "Host") {
+		return p.r.host
 	}
-	pisah := ", "
-	if strings.EqualFold(nama, "Cookie") {
-		pisah = "; "
-	}
-	return strings.Join(p.r.Header.Values(nama), pisah)
+	return strings.Join(p.r.kepala.semua(nama), pisahKepala(nama))
 }
 
 // pasangKuki membaca CO=nama:isi:domain:menit:folder:secure:httponly:samesite.

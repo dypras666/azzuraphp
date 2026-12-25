@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const Versi = "0.1.0"
+const Versi = "0.2.0"
 
 const bantuan = `azzuraphp %s, pelayan aplikasi PHP untuk STB dan server kecil
 

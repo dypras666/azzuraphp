@@ -1,12 +1,7 @@
 package main
 
 import (
-	"bufio"
-	"bytes"
-	"context"
-	"io"
-	"net"
-	"net/http"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -26,35 +21,39 @@ foreach (explode(' ', $_SERVER['AZZURA_INI'] ?? '') as $n) {
 `
 
 // tanya menjalankan skripTanya. Pemanggilnya sudah memegang satu tempat pekerja.
-func (s *situs) tanya(ctx context.Context, isi ...[2]string) (string, error) {
-	c, err := (&net.Dialer{}).DialContext(ctx, "unix", s.soket)
+func (s *situs) tanya(r *permintaan, isi ...[2]string) (jawab string, err error) {
+	c, err := s.sambungPHP(r)
 	if err != nil {
 		return "", err
 	}
-	defer c.Close()
-	defer context.AfterFunc(ctx, func() { _ = c.Close() })()
-	var kirim bytes.Buffer
-	k := kepalaRekaman(cgiMulai, 8)
-	kirim.Write(append(k[:], 0, 1, 0, 0, 0, 0, 0, 0))
-	var b []byte
+	defer func() { s.kembalikanPHP(c, c.ulang && err == nil && c.urai == c.penuh && c.isian == 0) }()
+	b := c.awali(c.ulang)
 	for _, x := range append([][2]string{{"SCRIPT_FILENAME", s.berkasTanya}, {"REQUEST_METHOD", "GET"}, {"REDIRECT_STATUS", "200"}}, isi...) {
 		b = tambahParam(b, x[0], x[1])
 	}
-	tulisRekaman(&kirim, cgiParam, b)
-	tulisRekaman(&kirim, cgiMasuk, nil)
-	if _, err := kirim.WriteTo(c); err != nil {
+	if err = c.minta(b, nil, false); err != nil {
 		return "", err
 	}
-	jawab, err := io.ReadAll(io.LimitReader(&jawabanCGI{r: bufio.NewReader(c)}, 64<<10))
-	_, teks, _ := strings.Cut(string(jawab), "\r\n\r\n")
-	return teks, err
+	c.jawabanCGI = jawabanCGI{b: make([]byte, 16<<10)}
+	for !c.selesai {
+		if !c.muat() {
+			return "", errors.New("jawabannya terlalu panjang")
+		}
+		if err = c.lanjut(r); err != nil {
+			return "", err
+		}
+	}
+	return string(c.isi()[max(ujungKepala(c.isi()), 0):]), nil
 }
 
 // setelanPHP menyusun isi PHP_VALUE dari php_value dan php_flag. PHP-FPM membiarkan setelan itu menempel di pekerjanya, jadi yang
 // pernah diubah satu folder dikembalikan ke nilai aslinya untuk folder lain. Pemanggilnya sudah memegang satu tempat pekerja.
-func (s *situs) setelanPHP(r *http.Request, minta map[string]string) string {
+func (s *situs) setelanPHP(r *permintaan, minta map[string]string) string {
 	s.kunciIni.Lock()
 	defer s.kunciIni.Unlock()
+	if len(minta) == 0 && len(s.iniAsli) == 0 {
+		return ""
+	}
 	var baru []string
 	for n := range minta {
 		if _, ada := s.iniAsli[n]; !ada {
@@ -62,9 +61,9 @@ func (s *situs) setelanPHP(r *http.Request, minta map[string]string) string {
 		}
 	}
 	if len(baru) > 0 {
-		isi, err := s.tanya(r.Context(), [2]string{"AZZURA_INI", strings.Join(baru, " ")})
+		isi, err := s.tanya(r, [2]string{"AZZURA_INI", strings.Join(baru, " ")})
 		if err != nil {
-			if r.Context().Err() == nil { // pengunjungnya masih menunggu
+			if err != errPergi {
 				s.catat(r, "php_value tidak bisa dipasang: %v", err)
 			}
 			return ""

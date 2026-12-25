@@ -3,11 +3,8 @@ package main
 import (
 	"errors"
 	"fmt"
-	"io"
 	"mime"
-	"net/http"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,7 +37,7 @@ func bacaKepala(l []string) (a aturKepala, err error) {
 	case len(l) < butuh:
 		return a, fmt.Errorf("isi Header %s kurang", a.cara)
 	}
-	a.nama = http.CanonicalHeaderKey(strings.TrimSuffix(l[0], ":"))
+	a.nama = strings.TrimSuffix(l[0], ":")
 	switch butuh {
 	case 2:
 		a.nilai = l[1]
@@ -60,7 +57,7 @@ func bacaKepala(l []string) (a aturKepala, err error) {
 	return a, nil
 }
 
-func (a *aturKepala) terapkan(h http.Header, env map[string]string) {
+func (a *aturKepala) terapkan(h *kepala, env map[string]string) {
 	if a.env != "" {
 		nama, bukan := strings.CutPrefix(a.env, "!")
 		if _, ada := env[nama]; ada == bukan {
@@ -68,16 +65,16 @@ func (a *aturKepala) terapkan(h http.Header, env map[string]string) {
 		}
 	}
 	nilai := isiKepala(a.nilai, env)
-	switch lama := h[a.nama]; a.cara {
+	switch lama := h.semua(a.nama); a.cara {
 	case "set":
-		h[a.nama] = []string{nilai}
+		h.pasang(a.nama, nilai)
 	case "unset":
-		delete(h, a.nama)
+		h.buang(a.nama)
 	case "add":
-		h[a.nama] = append(slices.Clone(lama), nilai)
+		h.tambah(a.nama, nilai)
 	case "setifempty":
 		if len(lama) == 0 {
-			h[a.nama] = []string{nilai}
+			h.tambah(a.nama, nilai)
 		}
 	case "append", "merge":
 		semua := strings.Join(lama, ", ")
@@ -91,10 +88,9 @@ func (a *aturKepala) terapkan(h http.Header, env map[string]string) {
 		if semua != "" {
 			nilai = semua + ", " + nilai
 		}
-		h[a.nama] = []string{nilai}
+		h.pasang(a.nama, nilai)
 	case "edit", "edit*":
-		baru := slices.Clone(lama)
-		for i, s := range baru {
+		for i, s := range lama {
 			hasil := ""
 			for {
 				m := a.pola.cari(s)
@@ -106,11 +102,9 @@ func (a *aturKepala) terapkan(h http.Header, env map[string]string) {
 					break
 				}
 			}
-			baru[i] = hasil + s
+			lama[i] = hasil + s
 		}
-		if lama != nil {
-			h[a.nama] = baru
-		}
+		h.pasang(a.nama, lama...)
 	}
 }
 
@@ -195,11 +189,11 @@ func bacaUmur(s string) (u umur, err error) {
 	return u, nil
 }
 
-func (a *aturan) pasangUmur(h http.Header) {
-	if a.umurNyala != ya || len(a.umur) == 0 || h.Get("Expires") != "" {
+func (a *aturan) pasangUmur(h *kepala) {
+	if a.umurNyala != ya || len(a.umur) == 0 || h.ambil("Expires") != "" {
 		return
 	}
-	jenis, _, _ := strings.Cut(strings.ToLower(h.Get("Content-Type")), ";")
+	jenis, _, _ := strings.Cut(strings.ToLower(h.ambil("Content-Type")), ";")
 	jenis = strings.TrimSpace(jenis)
 	u, ada := a.umur[jenis]
 	if !ada {
@@ -213,7 +207,7 @@ func (a *aturan) pasangUmur(h http.Header) {
 	kini := time.Now()
 	sampai := kini.Add(u.lama)
 	if u.ubah {
-		diubah, err := http.ParseTime(h.Get("Last-Modified"))
+		diubah, err := bacaWaktu(h.ambil("Last-Modified"))
 		if err != nil {
 			return
 		}
@@ -221,59 +215,32 @@ func (a *aturan) pasangUmur(h http.Header) {
 	}
 	sisa := max(sampai.Sub(kini), 0)
 	simpan := "max-age=" + strconv.Itoa(int((sisa+time.Second/2)/time.Second))
-	if x := strings.Join(h["Cache-Control"], ", "); x != "" {
+	if x := strings.Join(h.semua("Cache-Control"), ", "); x != "" {
 		simpan = x + ", " + simpan
 	}
-	h.Set("Cache-Control", simpan)
-	h.Set("Expires", kini.Add(sisa).UTC().Format(http.TimeFormat))
+	h.pasang("Cache-Control", simpan)
+	h.pasang("Expires", kini.Add(sisa).UTC().Format(bentukWaktu))
 }
 
-// ---- mengirimnya ----
-
-// penulis menerapkan aturan kepala jawaban tepat sebelum terkirim.
-type penulis struct {
-	http.ResponseWriter
-	t     *tujuan
-	sudah bool
-}
-
-func (p *penulis) WriteHeader(status int) {
-	if status >= 200 && !p.sudah {
-		p.sudah = true
-		if p.t.status != 0 && status == http.StatusOK { // halaman ErrorDocument tetap berstatus galat
-			status = p.t.status
-		}
-		h, a := p.Header(), p.t.aturan
-		// Halaman yang dilarang PHP disimpan, misalnya yang berisi sesi, tidak boleh jadi tersimpan gara-gara aturan untuk semua berkas.
-		jaga := p.t.skrip != "" && h.Get("Cache-Control") != ""
-		if status < 400 {
-			a.pasangUmur(h)
-		}
-		for i := range a.kepala {
-			if x := &a.kepala[i]; x.selalu || !p.t.sendiri && (!jaga || x.nama != "Cache-Control") {
-				x.terapkan(h, p.t.env)
-			}
+// sesuaikan menerapkan aturan kepala jawaban tepat sebelum terkirim, dan memberi status yang dikirim.
+func (t *tujuan) sesuaikan(h *kepala, status int) int {
+	if t.status != 0 && status == 200 { // halaman ErrorDocument tetap berstatus galat
+		status = t.status
+	}
+	// Halaman yang dilarang PHP disimpan, misalnya yang berisi sesi, tidak boleh jadi tersimpan gara-gara aturan untuk semua berkas.
+	jaga := t.skrip != "" && h.ambil("Cache-Control") != ""
+	if status < 400 {
+		t.aturan.pasangUmur(h)
+	}
+	for i := range t.aturan.kepala {
+		if x := &t.aturan.kepala[i]; x.selalu || !t.sendiri && (!jaga || !samaNama(x.nama, "Cache-Control")) {
+			x.terapkan(h, t.env)
 		}
 	}
-	p.ResponseWriter.WriteHeader(status)
+	return status
 }
 
-func (p *penulis) Write(b []byte) (int, error) {
-	if !p.sudah {
-		p.WriteHeader(http.StatusOK)
-	}
-	return p.ResponseWriter.Write(b)
-}
-
-// ReadFrom membiarkan kernel mengirim berkasnya langsung dari disk.
-func (p *penulis) ReadFrom(r io.Reader) (int64, error) {
-	if !p.sudah {
-		p.WriteHeader(http.StatusOK)
-	}
-	return io.Copy(p.ResponseWriter, r)
-}
-
-func (p *penulis) Unwrap() http.ResponseWriter { return p.ResponseWriter }
+// ---- jenis isinya ----
 
 // jenisTambahan melengkapi daftar bawaan Go, karena Debian minimal tidak punya /etc/mime.types.
 var jenisTambahan = map[string]string{".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",

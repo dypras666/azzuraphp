@@ -60,6 +60,16 @@ case '/alir':
 	while (ob_get_level()) ob_end_flush();
 	echo 'satu'; flush(); usleep(400000); echo 'dua';
 	break;
+case '/susul':
+	echo 'jawaban';
+	fastcgi_finish_request();
+	register_shutdown_function(function () { echo 'sisa'; flush(); });
+	usleep(150000);
+	echo 'sisa'; flush();
+	break;
+case '/pekerja':
+	echo getmypid();
+	break;
 case '/rusak':
 	file_put_contents('php://stderr', "tulisan ke stderr\n");
 	file_put_contents('php://stderr', str_repeat('panjang ', 900) . "\n");
@@ -82,23 +92,6 @@ type jalan struct {
 	folder string
 	log    *catatanUji
 	mati   chan error
-}
-
-type catatanUji struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (c *catatanUji) Write(b []byte) (int, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.b.Write(b)
-}
-
-func (c *catatanUji) String() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.b.String()
 }
 
 // nyalakan menjalankan azzuraphp dengan PHP-FPM yang ada di mesin ini. Letaknya bisa disebut di variabel UJI_FPM.
@@ -225,6 +218,17 @@ func TestSungguhan(t *testing.T) {
 		t.Error("peringatan PHP-FPM soal jumlah pekerja tidak perlu masuk log")
 	}
 
+	// Pekerjaan sesudah jawabannya terkirim tidak menahan pengunjung lain, dan tulisannya tidak menyasar ke jawaban berikutnya.
+	for range 5 {
+		mulai = time.Now()
+		if kode, isi := j.isi(t, "/susul"); kode != 200 || isi != "jawaban" || time.Since(mulai) > 140*time.Millisecond {
+			t.Errorf("%d %q setelah %v", kode, isi, time.Since(mulai))
+		}
+		if kode, isi := j.isi(t, "/"); kode != 200 || isi != "depan /" {
+			t.Errorf("%d %q", kode, isi)
+		}
+	}
+
 	// Jawaban yang dialirkan sampai sebelum halamannya selesai.
 	r, err := http.Get(j.alamat + "/alir")
 	if err != nil {
@@ -258,6 +262,49 @@ func TestSungguhan(t *testing.T) {
 		if n := strings.Count(j.log.String(), x); n != 1 {
 			t.Errorf("%.60q tercatat %d kali", x, n)
 		}
+	}
+}
+
+// TestSerbuSungguhan: banyak permintaan datang bersamaan saat belum ada pekerja yang tersambung. PHP-FPM hanya menyalakan satu
+// pekerja untuk sambungan yang datang bersamaan, jadi yang lain tidak boleh sampai tersangkut.
+func TestSerbuSungguhan(t *testing.T) {
+	t.Parallel()
+	var g sync.WaitGroup
+	for _, pekerja := range []int{2, 3, 6} {
+		g.Go(func() {
+			j := nyalakan(t, "-pekerja", strconv.Itoa(pekerja))
+			mulai := time.Now()
+			var serbu sync.WaitGroup
+			for range pekerja {
+				serbu.Go(func() {
+					if kode, isi := j.isi(t, "/lambat"); kode != 200 || isi != "selesai" {
+						t.Errorf("%d %q", kode, isi)
+					}
+				})
+			}
+			serbu.Wait()
+			if x := time.Since(mulai); x > 2*time.Second {
+				t.Errorf("%d permintaan ke %d pekerja selesai dalam %v", pekerja, pekerja, x)
+			}
+		})
+	}
+	g.Wait()
+}
+
+// TestGantiPekerja: PHP-FPM mengganti pekerjanya setiap 1.000 permintaan, dan tidak ada permintaan yang hilang karenanya.
+func TestGantiPekerjaSungguhan(t *testing.T) {
+	t.Parallel()
+	j := nyalakan(t, "-pekerja", "1")
+	pekerja := map[string]int{}
+	for n := range 1500 {
+		kode, isi := j.isi(t, "/pekerja")
+		if kode != 200 {
+			t.Fatalf("permintaan ke-%d: %d %q", n, kode, isi)
+		}
+		pekerja[isi]++
+	}
+	if len(pekerja) != 2 {
+		t.Errorf("dikerjakan oleh %v, harusnya dua pekerja bergantian", pekerja)
 	}
 }
 

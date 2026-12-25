@@ -1,13 +1,11 @@
 package main
 
 import (
-	"context"
 	"crypto/md5"
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"net/http"
 	"os"
 	"strings"
 )
@@ -17,35 +15,45 @@ func (p *putaran) masuk() int {
 	a := p.at
 	if !strings.EqualFold(a.caraMasuk, "basic") || a.berkasMasuk == "" {
 		p.s.catat(p.r, ".htaccess meminta sandi, tetapi hanya AuthType Basic dengan AuthUserFile yang didukung")
-		return http.StatusForbidden
+		return 403
 	}
-	nama, sandi, ada := p.r.BasicAuth()
+	nama, sandi, ada := p.r.sandi()
 	if !ada || nama == "" {
-		return http.StatusUnauthorized
+		return 401
 	}
 	isi, err := os.ReadFile(a.berkasMasuk)
 	if err != nil {
 		p.s.catat(p.r, "AuthUserFile %s tidak bisa dibaca", a.berkasMasuk)
-		return http.StatusUnauthorized
+		return 401
 	}
 	for b := range strings.Lines(string(isi)) {
 		if n, sidik, ada := strings.Cut(strings.TrimSpace(b), ":"); ada && n == nama {
 			sidik, _, _ = strings.Cut(sidik, ":")
-			if !p.s.sandiCocok(p.r.Context(), sandi, sidik) {
+			if !p.s.sandiCocok(p.r, sandi, sidik) {
 				break
 			}
 			p.pengguna = nama
 			return 0
 		}
 	}
-	return http.StatusUnauthorized
+	return 401
+}
+
+// sandi membaca nama dan sandi yang dikirim peramban.
+func (r *permintaan) sandi() (nama, sandi string, ada bool) {
+	cara, isi, _ := strings.Cut(r.kepala.ambil("Authorization"), " ")
+	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(isi))
+	if !strings.EqualFold(cara, "Basic") || err != nil {
+		return "", "", false
+	}
+	return strings.Cut(string(b), ":")
 }
 
 const maksIngat = 1000
 
 // sandiCocok mengenal semua bentuk yang dibuat htpasswd. Yang benar diingat, karena bcrypt sengaja dibuat lambat dan peramban
 // mengirim sandinya di setiap permintaan.
-func (s *situs) sandiCocok(ctx context.Context, sandi, sidik string) bool {
+func (s *situs) sandiCocok(r *permintaan, sandi, sidik string) bool {
 	kunci := sha256.Sum256([]byte(sidik + "\x00" + sandi))
 	s.kunci.Lock()
 	ingat := s.sandiBenar[kunci]
@@ -60,10 +68,10 @@ func (s *situs) sandiCocok(ctx context.Context, sandi, sidik string) bool {
 	} else if l := strings.Split(sidik, "$"); len(l) == 4 && l[1] == "apr1" {
 		benar = subtle.ConstantTimeCompare([]byte(l[3]), []byte(md5Apache(sandi, l[2]))) == 1
 	} else if sidik != "" {
-		if s.tunggu(ctx) != nil {
+		if s.tunggu(r.k) != nil {
 			return false
 		}
-		isi, _ := s.tanya(ctx, [2]string{"AZZURA_SANDI", sandi}, [2]string{"AZZURA_SIDIK", sidik})
+		isi, _ := s.tanya(r, [2]string{"AZZURA_SANDI", sandi}, [2]string{"AZZURA_SIDIK", sidik})
 		<-s.pekerja
 		benar = isi == "ya"
 	}

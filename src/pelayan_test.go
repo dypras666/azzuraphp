@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -11,10 +10,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/fcgi"
-	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,7 +23,7 @@ import (
 )
 
 // situsUji membuat folder web dengan isi tertentu. PHP-FPM-nya ditiru di soket itu.
-func situsUji(t *testing.T, pekerja int, isi ...string) (*situs, *bytes.Buffer) {
+func situsUji(t *testing.T, pekerja int, isi ...string) (*situs, *catatanUji) {
 	t.Helper()
 	d, err := os.MkdirTemp("", "php") // nama soket paling panjang 107 huruf, jadi bukan t.TempDir
 	if err != nil {
@@ -36,18 +36,63 @@ func situsUji(t *testing.T, pekerja int, isi ...string) (*situs, *bytes.Buffer) 
 			t.Fatal(err)
 		}
 	}
-	log := &bytes.Buffer{}
+	log := &catatanUji{}
 	return &situs{folder: filepath.ToSlash(filepath.Join(d, "web")), soket: filepath.Join(d, "s"), sementara: filepath.Join(d, "tmp"), maksUnggah: 100 << 20, pekerja: make(chan struct{}, pekerja), log: log}, log
 }
 
 func (s *situs) buka(t *testing.T) (alamat string) {
 	t.Helper()
-	x := httptest.NewUnstartedServer(s)
-	x.Config = buatPelayan(s)
-	x.Start()
-	t.Cleanup(x.Close)
-	return x.URL
+	return s.lewat(t, "")
 }
+
+// lewat membuka pintu yang pengunjungnya terlihat datang dari alamat tertentu.
+func (s *situs) lewat(t *testing.T, dari string) (alamat string) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alamat = "http://" + l.Addr().String()
+	if dari != "" {
+		l = pintuLain{l, net.TCPAddrFromAddrPort(netip.MustParseAddrPort(dari))}
+	}
+	p := buatPelayan(s, l)
+	selesai := make(chan error, 1)
+	go func() { selesai <- p.layani() }()
+	t.Cleanup(func() {
+		p.hentikan(5 * time.Second)
+		if err := <-selesai; err != nil || len(p.semua) > 0 {
+			t.Errorf("pelayan berhenti dengan %v, sambungan tertinggal %d", err, len(p.semua))
+		}
+		s.sapuPHP(0)
+		if s.bukaPHP != 0 {
+			t.Errorf("%d sambungan ke PHP tertinggal", s.bukaPHP)
+		}
+	})
+	return alamat
+}
+
+type pintuLain struct {
+	net.Listener
+	dari net.Addr
+}
+
+type tamuLain struct {
+	*net.TCPConn
+	dari net.Addr
+}
+
+func (p pintuLain) Accept() (net.Conn, error) {
+	c, err := p.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return tamuLain{c.(*net.TCPConn), p.dari}, nil
+}
+
+func (c tamuLain) RemoteAddr() net.Addr { return c.dari }
+
+func tulisRekaman(b *bytes.Buffer, jenis byte, isi []byte) { b.Write(tambahRekaman(nil, jenis, isi)) }
 
 // tiruFPM melayani soketnya dengan FastCGI bawaan Go, jadi yang diuji bukan kode ini melawan dirinya sendiri.
 func (s *situs) tiruFPM(t *testing.T, f http.HandlerFunc) {
@@ -74,15 +119,17 @@ func (s *situs) tiruMentah(t *testing.T, jawab func(b *bytes.Buffer)) {
 			if err != nil {
 				return
 			}
+			mulai := false // seperti di PHP, rekaman kosong sebelum permintaannya dilewati
 			for k := make([]byte, 8); ; {
 				if _, err := io.ReadFull(c, k); err != nil {
 					break
 				}
 				n := int64(k[4])<<8 | int64(k[5])
 				_, _ = io.CopyN(io.Discard, c, n+int64(k[6]))
-				if k[1] == cgiMasuk && n == 0 {
+				if k[1] == cgiMasuk && n == 0 && mulai {
 					break
 				}
+				mulai = mulai || k[1] == cgiMulai
 			}
 			var b bytes.Buffer
 			jawab(&b)
@@ -92,6 +139,23 @@ func (s *situs) tiruMentah(t *testing.T, jawab func(b *bytes.Buffer)) {
 	}()
 }
 
+type catatanUji struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (c *catatanUji) Write(b []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.b.Write(b)
+}
+
+func (c *catatanUji) String() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.b.String()
+}
+
 func minta(t *testing.T, metode, alamat string, isi io.Reader, kepala ...string) (*http.Response, string) {
 	t.Helper()
 	r, err := http.NewRequest(metode, alamat, isi)
@@ -99,7 +163,9 @@ func minta(t *testing.T, metode, alamat string, isi io.Reader, kepala ...string)
 		t.Fatal(err)
 	}
 	for i := 0; i < len(kepala); i += 2 {
-		r.Header[kepala[i]] = []string{kepala[i+1]} // apa adanya, termasuk nama yang tidak lazim
+		if r.Header[kepala[i]] = []string{kepala[i+1]}; kepala[i] == "Host" { // apa adanya, termasuk nama yang tidak lazim
+			r.Host = kepala[i+1]
+		}
 	}
 	resp, err := http.DefaultTransport.RoundTrip(r)
 	if err != nil {
@@ -233,16 +299,12 @@ func TestPelayan(t *testing.T) {
 		t.Errorf("lewat tunnel: %+v", m)
 	}
 	// Dari mesin lain kepala yang sama bisa dikarang, jadi diabaikan.
-	w, q := httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil)
-	q.RemoteAddr = "192.0.2.9:4321"
-	q.Header.Set("Cf-Connecting-Ip", "203.0.113.7")
-	q.Header.Set("X-Forwarded-Proto", "https")
-	s.ServeHTTP(w, q)
-	if m := lihat(w.Body.String()); m.Dari != q.RemoteAddr || m.Aman {
+	_, isi = minta(t, "GET", s.lewat(t, "192.0.2.9:4321")+"/", nil, "Cf-Connecting-Ip", "203.0.113.7", "X-Forwarded-Proto", "https")
+	if m := lihat(isi); m.Dari != "192.0.2.9:4321" || m.Aman {
 		t.Errorf("dari mesin lain: %+v", m)
 	}
 	// Pustaka Go tidak meneruskan PATH_INFO, jadi dicari di isi rekamannya: panjang nama, panjang nilai, lalu keduanya.
-	if b := s.param(nil, q, &tujuan{skrip: "/info.php", sisa: "/a b"}, 0); !bytes.Contains(b, []byte("\x09\x04PATH_INFO/a b")) {
+	if b := s.param(nil, &permintaan{}, &tujuan{skrip: "/info.php", sisa: "/a b"}, 0); !bytes.Contains(b, []byte("\x09\x04PATH_INFO/a b")) {
 		t.Errorf("%q", b)
 	}
 
@@ -289,11 +351,10 @@ func TestPelayan(t *testing.T) {
 	if r, _ := minta(t, "GET", u+"/.env", nil); r.StatusCode != 404 {
 		t.Errorf("%d", r.StatusCode)
 	}
-	q = httptest.NewRequest("POST", "/buat", strings.NewReader("x"))
-	q.ContentLength = s.maksUnggah + 1
-	w = httptest.NewRecorder()
-	if s.ServeHTTP(w, q); w.Code != 413 || !strings.Contains(log.String(), "POST /buat: kiriman lebih dari 100 MB") {
-		t.Errorf("%d %s", w.Code, log)
+	x := sambungMentah(t, u)
+	fmt.Fprintf(x, "POST /buat HTTP/1.1\r\nHost: a\r\nContent-Length: %d\r\n\r\nabc", s.maksUnggah+1)
+	if r := x.jawab(t, "POST"); r.StatusCode != 413 || !r.Close || !strings.Contains(log.String(), "POST /buat: kiriman lebih dari 100 MB") {
+		t.Errorf("%d %s", r.StatusCode, log)
 	}
 }
 
@@ -378,12 +439,20 @@ func TestAntre(t *testing.T) {
 	// Semua pekerja sibuk: yang pengunjungnya pergi tidak ikut dikerjakan, dan antreannya ada batasnya.
 	s.pekerja <- struct{}{}
 	s.pekerja <- struct{}{}
-	ctx, batal := context.WithTimeout(t.Context(), 20*time.Millisecond)
-	defer batal()
-	if err := s.tunggu(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("%v", err)
+	if x := sambungMentah(t, u); runtime.GOOS == "linux" { // di sistem lain tidak diketahui
+		fmt.Fprint(x, "GET / HTTP/1.1\r\nHost: a\r\n\r\n")
+		x.Close()
+		for n := 0; s.antre.Load() == 0 && n < 100; n++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		for n := 0; s.antre.Load() > 0; n++ {
+			if time.Sleep(20 * time.Millisecond); n > 150 {
+				t.Fatal("yang sudah pergi masih mengantre")
+			}
+		}
 	}
-	s.antre.Store(maksAntre)
+	s.antre.Add(maksAntre)
+	defer s.antre.Add(-maksAntre)
 	if r, _ := minta(t, "GET", u+"/", nil); r.StatusCode != 503 || r.Header.Get("Retry-After") == "" {
 		t.Errorf("%d", r.StatusCode)
 	}
