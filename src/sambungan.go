@@ -141,6 +141,9 @@ func (k *sambungan) jalan() {
 		k.j.siapkan()
 		k.p.s.jawab(&k.j, &k.r)
 		if k.j.putus {
+			if !k.pergi() { // PHP-nya yang mati di tengah jawaban
+				k.tutupPelan()
+			}
 			return
 		}
 		if !k.habiskan() {

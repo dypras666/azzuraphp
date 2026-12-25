@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
@@ -437,6 +438,46 @@ func TestJawaban(t *testing.T) {
 	if r, _ := minta(t, "GET", mati.buka(t)+"/", nil); r.StatusCode != 502 || mati.siap() {
 		t.Errorf("PHP-FPM belum jalan: %d", r.StatusCode)
 	}
+}
+
+// TestTutupPelan: kalau PHP mati di tengah jawaban, jawaban sebelumnya dan bagian yang sudah ditulisnya tetap sampai ke pengunjung yang
+// lambat, walaupun di belakangnya masih ada kiriman yang belum dibaca.
+func TestTutupPelan(t *testing.T) {
+	t.Parallel()
+	s, _ := situsUji(t, 1, "web/index.php")
+	lengkap := strings.Repeat("isi ", 256<<10)
+	var ke atomic.Int32
+	s.tiruMentah(t, func(b *bytes.Buffer) {
+		if ke.Add(1) > 1 {
+			tulisRekaman(b, cgiKeluar, []byte("Content-Type: text/plain\r\nX-Accel-Buffering: no\r\n\r\nsatu"))
+			return
+		}
+		tulisRekaman(b, cgiKeluar, []byte("Content-Type: text/plain\r\n\r\n"+lengkap))
+		tulisRekaman(b, cgiSelesai, make([]byte, 8))
+	})
+	c := sambungMentah(t, s.buka(t))
+	_ = c.Conn.(*net.TCPConn).SetReadBuffer(8 << 10)
+	go func() {
+		minta := "GET / HTTP/1.1\r\nHost: a\r\n\r\n"
+		_, _ = io.WriteString(c.Conn, minta+minta+"POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 300000\r\n\r\n"+strings.Repeat("a", 200_000))
+	}()
+	b := bufio.NewReader(bacaPelan{c.Conn})
+	for i, mau := range []string{lengkap, "satu"} {
+		r, err := http.ReadResponse(b, &http.Request{Method: "GET"})
+		if err != nil {
+			t.Fatalf("jawaban %d: %v", i, err)
+		}
+		if isi, err := io.ReadAll(r.Body); string(isi) != mau || (err != nil) != (i > 0) {
+			t.Errorf("jawaban %d: %d byte dari %d, %v", i, len(isi), len(mau), err)
+		}
+	}
+}
+
+type bacaPelan struct{ net.Conn }
+
+func (c bacaPelan) Read(b []byte) (int, error) {
+	time.Sleep(time.Millisecond)
+	return c.Conn.Read(b[:min(len(b), 16<<10)])
 }
 
 func (s *situs) menunggu() int {
