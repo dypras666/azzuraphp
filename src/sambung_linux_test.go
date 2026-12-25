@@ -17,7 +17,8 @@ import (
 // permintaan setelah semua pekerjaannya selesai.
 type pekerjaTiru struct {
 	sambungan, kini, puncak atomic.Int32
-	maks                    atomic.Int32 // permintaan untuk satu sambungan. Nol: tanpa batas
+	maks                    atomic.Int32  // permintaan untuk satu sambungan. Nol: tanpa batas
+	lepas                   chan struct{} // ditunggu pekerja yang sudah menjawab /tahan
 }
 
 // terbuka memberi banyaknya sambungan ke PHP, termasuk yang sedang dipakai.
@@ -96,6 +97,8 @@ func (p *pekerjaTiru) satu(c *net.UnixConn) {
 			jawab("menyasar")
 		case "/lama":
 			time.Sleep(300 * time.Millisecond)
+		case "/tahan":
+			<-p.lepas
 		case "/putus":
 			return
 		}
@@ -186,7 +189,7 @@ func TestBadanTanpaSimpan(t *testing.T) {
 }
 
 func badanTanpaSimpan(t *testing.T, versi string, aman bool) {
-	s, log := situsUji(t, 1, "web/index.php")
+	s, log := situsUji(t, 1, "web/index.php", "web/blog/wp-cron.php")
 	s.amanIsi.Store(nil)
 	var ditanya atomic.Int32
 	l, err := net.Listen("unix", s.soket)
@@ -239,15 +242,16 @@ func badanTanpaSimpan(t *testing.T, versi string, aman bool) {
 	}()
 	u := s.buka(t)
 	for _, x := range []struct {
-		metode string
-		besar  int
-		mau    bool
-	}{{"GET", 0, true}, {"POST", 0, true}, {"POST", maksBadanRAM + 1, false}, {"POST", 5, aman}, {"GET", 5, aman}, {"POST", 8400, aman}, {"POST", maksBadanRAM + 1, false}, {"GET", 0, true}} {
-		if r, isi := minta(t, x.metode, u+"/", strings.NewReader(strings.Repeat("A", x.besar))); r.StatusCode != 200 || isi != "ok" {
+		metode, jalur string
+		besar         int
+		mau           bool
+	}{{"GET", "/", 0, true}, {"POST", "/", 0, true}, {"POST", "/", maksBadanRAM + 1, false}, {"POST", "/", 5, aman}, {"GET", "/", 5, aman}, {"POST", "/", 8400, aman},
+		{"POST", "/", maksBadanRAM + 1, false}, {"POST", "/blog/wp-cron.php?doing_wp_cron=1", 0, false}, {"GET", "/", 0, true}} {
+		if r, isi := minta(t, x.metode, u+x.jalur, strings.NewReader(strings.Repeat("A", x.besar))); r.StatusCode != 200 || isi != "ok" {
 			t.Errorf("%d %q", r.StatusCode, isi)
 		}
 		if y := <-simpan; y != x.mau {
-			t.Errorf("%s dengan %d byte: sambungannya disimpan %v", x.metode, x.besar, y)
+			t.Errorf("%s %s dengan %d byte: sambungannya disimpan %v", x.metode, x.jalur, x.besar, y)
 		}
 	}
 	if n := ditanya.Load(); n != 1 {
@@ -267,17 +271,35 @@ func badanTanpaSimpan(t *testing.T, versi string, aman bool) {
 func TestSambunganPHPSibuk(t *testing.T) {
 	t.Parallel()
 	s, log := situsUji(t, 4, "web/index.php")
-	p := &pekerjaTiru{}
+	p := &pekerjaTiru{lepas: make(chan struct{})}
 	p.maks.Store(25)
 	p.layani(t, s, 4)
 	u := s.buka(t)
+	mulai := func(jalur string) (selesai chan struct{}) {
+		selesai = make(chan struct{})
+		go func() {
+			defer close(selesai)
+			if _, isi := minta(t, "GET", u+jalur, nil); isi != jalur {
+				t.Errorf("%s: %q", jalur, isi)
+			}
+		}()
+		return selesai
+	}
+	tunggu := func(selesai chan struct{}) {
+		t.Helper()
+		select {
+		case <-selesai:
+		case <-time.After(maksUji):
+			t.Error("tidak dijawab, padahal ada pekerja yang bebas")
+		}
+	}
 	// Pekerja yang masih sibuk sesudah menjawab tidak menahan permintaan berikutnya.
 	for range 3 {
-		minta(t, "GET", u+"/lama", nil)
+		minta(t, "GET", u+"/tahan", nil)
 	}
-	mulai := time.Now()
-	if _, isi := minta(t, "GET", u+"/a", nil); isi != "/a" || time.Since(mulai) > 200*time.Millisecond {
-		t.Errorf("%q setelah %v", isi, time.Since(mulai))
+	tunggu(mulai("/a"))
+	for range 3 {
+		p.lepas <- struct{}{}
 	}
 	var g sync.WaitGroup
 	for i := range 40 {
@@ -305,14 +327,20 @@ func TestSambunganPHPSibuk(t *testing.T) {
 	p.maks.Store(0)
 	s.sapuPHP(0)
 	for range 4 {
-		g.Go(func() { minta(t, "GET", u+"/lama", nil) })
+		g.Go(func() { minta(t, "GET", u+"/tahan", nil) })
 	}
 	g.Wait()
 	n := p.sambungan.Load()
-	mulai = time.Now()
-	if _, isi := minta(t, "GET", u+"/b", nil); isi != "/b" || time.Since(mulai) < 100*time.Millisecond || time.Since(mulai) > time.Second {
-		t.Errorf("%q setelah %v", isi, time.Since(mulai))
+	b := mulai("/b")
+	select {
+	case <-b:
+		t.Error("dijawab, padahal semua pekerja masih sibuk")
+	case <-time.After(100 * time.Millisecond):
 	}
+	for range 4 {
+		p.lepas <- struct{}{}
+	}
+	tunggu(b)
 	if m := p.sambungan.Load(); m != n {
 		t.Errorf("membuka %d sambungan baru yang tidak ada pekerjanya", m-n)
 	}

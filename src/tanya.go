@@ -78,14 +78,15 @@ func (s *situs) kirimanAman(r *permintaan) bool {
 	if err == errPergi || err == errSibuk {
 		return false // ditanyakan lagi di kiriman berikutnya
 	}
-	x := &amanIsi{aman: err == nil && versiAman(versi)}
-	if err != nil {
-		if x.lagi = time.Now().Add(time.Minute); dulu == nil {
-			s.catat(r, "versi PHP tidak bisa ditanyakan: %v", err)
+	if err != nil { // misalnya pekerjanya mati karena RAM habis, atau skripnya di luar open_basedir
+		if s.amanIsi.CompareAndSwap(dulu, &amanIsi{lagi: time.Now().Add(time.Minute)}) && dulu == nil {
+			s.catat(r, "versi PHP tidak bisa ditanyakan, jadi kiriman memakai sambungan baru ke PHP: %v", err)
 		}
+		return false
 	}
-	s.amanIsi.Store(x)
-	return x.aman
+	aman := versiAman(versi)
+	s.amanIsi.Store(&amanIsi{aman: aman})
+	return aman
 }
 
 type amanIsi struct {

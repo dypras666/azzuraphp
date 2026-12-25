@@ -498,7 +498,9 @@ func (s *situs) jalankan(j *jawaban, r *permintaan, t *tujuan) {
 	}
 	defer s.lepas()
 	t.php = s.setelanPHP(r, cmp.Or(t.aturan, &tanpaAturan).php)
-	simpan := isi.panjang == 0 || isi.besar == nil && s.kirimanAman(r)
+	// wp-cron.php menjawab dulu lalu bekerja, misalnya memperbarui WordPress. Kalau sambungannya dipakai lagi, PHP-FPM mengira
+	// permintaannya belum selesai dan mematikannya sesudah lima menit.
+	simpan := path.Base(t.skrip) != "wp-cron.php" && (isi.panjang == 0 || isi.besar == nil && s.kirimanAman(r))
 	c, err := s.sambungPHP(r)
 	if err == errSibuk {
 		j.kepala.pasang("Retry-After", "5")
