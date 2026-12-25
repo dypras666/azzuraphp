@@ -281,7 +281,8 @@ func TestSambunganPutus(t *testing.T) {
 
 // TestKirimanLambat: yang terus mengalir tetap diterima walaupun lama, sedangkan yang sengaja menetes diputus.
 func TestKirimanLambat(t *testing.T) {
-	defer func(x time.Duration) { lamaKiriman = x }(lamaKiriman)
+	semula := lamaKiriman
+	t.Cleanup(func() { lamaKiriman = semula }) // didaftarkan sebelum pelayannya dibuka, jadi berjalan sesudah pelayannya berhenti
 	lamaKiriman = 600 * time.Millisecond
 	s, _ := situsUji(t, 1, "web/index.php")
 	s.tiruFPM(t, func(w http.ResponseWriter, r *http.Request) {

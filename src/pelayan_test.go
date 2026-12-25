@@ -557,7 +557,7 @@ func TestAntreUrut(t *testing.T) {
 	}
 
 	// Tidak ada tempat yang hilang atau dipakai dua kali, walaupun banyak yang pergi tepat saat gilirannya tiba.
-	s = &situs{pekerja: make(chan struct{}, 3)}
+	ramai := &situs{pekerja: make(chan struct{}, 3)}
 	var kini, puncak, pergi atomic.Int32
 	var g sync.WaitGroup
 	for i := range 120 {
@@ -566,7 +566,7 @@ func TestAntreUrut(t *testing.T) {
 			if i%3 == 0 {
 				time.AfterFunc(time.Duration(i)*10*time.Millisecond, func() { _ = tamu.Close() })
 			}
-			if s.tunggu(k) != nil {
+			if ramai.tunggu(k) != nil {
 				pergi.Add(1)
 				return
 			}
@@ -575,12 +575,12 @@ func TestAntreUrut(t *testing.T) {
 			}
 			time.Sleep(50 * time.Millisecond)
 			kini.Add(-1)
-			s.lepas()
+			ramai.lepas()
 		})
 	}
 	g.Wait()
-	if len(s.pekerja) != 0 || len(s.antrean) != 0 || puncak.Load() != 3 {
-		t.Errorf("tempat terpakai %d, antrean %d, puncak %d", len(s.pekerja), len(s.antrean), puncak.Load())
+	if len(ramai.pekerja) != 0 || len(ramai.antrean) != 0 || puncak.Load() != 3 {
+		t.Errorf("tempat terpakai %d, antrean %d, puncak %d", len(ramai.pekerja), len(ramai.antrean), puncak.Load())
 	}
 	if runtime.GOOS == "linux" && pergi.Load() == 0 {
 		t.Error("tidak ada yang pergi, jadi ujinya tidak berarti")
