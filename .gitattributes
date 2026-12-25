@@ -1,0 +1,2 @@
+# Semua berkas teks disimpan dan diambil dengan akhiran baris LF, supaya skrip shell tetap jalan di server.
+* text=auto eol=lf

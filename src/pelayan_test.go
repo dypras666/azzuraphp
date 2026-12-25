@@ -1,0 +1,453 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/fcgi"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// situsUji membuat folder web dengan isi tertentu. PHP-FPM-nya ditiru di soket itu.
+func situsUji(t *testing.T, pekerja int, isi ...string) (*situs, *bytes.Buffer) {
+	t.Helper()
+	d, err := os.MkdirTemp("", "php") // nama soket paling panjang 107 huruf, jadi bukan t.TempDir
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(d) })
+	for _, n := range append(isi, "tmp/ada") {
+		f := filepath.Join(d, filepath.FromSlash(n))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(f), 0o755), os.WriteFile(f, []byte("isi "+n), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log := &bytes.Buffer{}
+	return &situs{folder: filepath.ToSlash(filepath.Join(d, "web")), soket: filepath.Join(d, "s"), sementara: filepath.Join(d, "tmp"), maksUnggah: 100 << 20, pekerja: make(chan struct{}, pekerja), log: log}, log
+}
+
+func (s *situs) buka(t *testing.T) (alamat string) {
+	t.Helper()
+	x := httptest.NewUnstartedServer(s)
+	x.Config = buatPelayan(s)
+	x.Start()
+	t.Cleanup(x.Close)
+	return x.URL
+}
+
+// tiruFPM melayani soketnya dengan FastCGI bawaan Go, jadi yang diuji bukan kode ini melawan dirinya sendiri.
+func (s *situs) tiruFPM(t *testing.T, f http.HandlerFunc) {
+	t.Helper()
+	l, err := net.Listen("unix", s.soket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() { _ = fcgi.Serve(l, f) }()
+}
+
+// tiruMentah membaca satu permintaan sampai habis, lalu mengirim rekaman yang disusun ujinya.
+func (s *situs) tiruMentah(t *testing.T, jawab func(b *bytes.Buffer)) {
+	t.Helper()
+	l, err := net.Listen("unix", s.soket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			for k := make([]byte, 8); ; {
+				if _, err := io.ReadFull(c, k); err != nil {
+					break
+				}
+				n := int64(k[4])<<8 | int64(k[5])
+				_, _ = io.CopyN(io.Discard, c, n+int64(k[6]))
+				if k[1] == cgiMasuk && n == 0 {
+					break
+				}
+			}
+			var b bytes.Buffer
+			jawab(&b)
+			_, _ = c.Write(b.Bytes())
+			_ = c.Close()
+		}
+	}()
+}
+
+func minta(t *testing.T, metode, alamat string, isi io.Reader, kepala ...string) (*http.Response, string) {
+	t.Helper()
+	r, err := http.NewRequest(metode, alamat, isi)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < len(kepala); i += 2 {
+		r.Header[kepala[i]] = []string{kepala[i+1]} // apa adanya, termasuk nama yang tidak lazim
+	}
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp, string(b)
+}
+
+func TestCari(t *testing.T) {
+	t.Parallel()
+	s, _ := situsUji(t, 1, ".env", "web/index.php", "web/info.php", "web/aset/a.css", "web/.env", "web/.git/config", "web/blog/index.php", "web/blog/index.html",
+		"web/produk/index.html", "web/kode.phtml", "web/kode.php.bak", "web/Kode.PHP~", "web/lama.inc", "web/.well-known/acme-challenge/kunci", "web/.well-known/.rahasia",
+		"web/vendor/a/jalan.php", "web/vendor/a/a.js", "web/vendor/b/index.php", "web/aneh.php/isi.txt")
+	berkas := func(n string) tujuan {
+		return tujuan{berkas: filepath.Join(filepath.FromSlash(s.folder), filepath.FromSlash(n))}
+	}
+	for jalur, mau := range map[string]tujuan{
+		"/":                                 {skrip: "/index.php"},
+		"/index.php":                        {skrip: "/index.php"},
+		"/info.php":                         {skrip: "/info.php"},
+		"/info.php/":                        {skrip: "/info.php", sisa: "/"},
+		"/info.php/a/b":                     {skrip: "/info.php", sisa: "/a/b"},
+		"/index.php/produk/1/":              {skrip: "/index.php", sisa: "/produk/1/"},
+		"/produk/baru":                      {skrip: "/index.php"}, // alamat yang diatur kodenya sendiri
+		"/aset":                             {skrip: "/index.php"}, // folder tanpa halaman depan: isinya tidak dibeberkan
+		"/aset/":                            {skrip: "/index.php"},
+		"/aset/a.css":                       berkas("aset/a.css"),
+		"/aset/a.css/":                      {skrip: "/index.php"},
+		"/blog":                             {alih: "/blog/"},
+		"/blog/":                            {skrip: "/blog/index.php"},
+		"/produk":                           {alih: "/produk/"},
+		"/produk/":                          berkas("produk/index.html"),
+		"/aneh.php/isi.txt":                 berkas("aneh.php/isi.txt"),
+		"/aneh.php":                         {skrip: "/index.php"}, // folder
+		"/wp-login.php":                     {},
+		"/a/xmlrpc.php":                     {},
+		"/.env":                             {},
+		"/../.env":                          {},
+		"/aset/../.env":                     {},
+		"/.git/config":                      {},
+		"/blog/.git/":                       {},
+		"/kode.phtml":                       {},
+		"/kode.php.bak":                     {},
+		"/Kode.PHP~":                        {},
+		"/lama.inc":                         {},
+		"/vendor/a/jalan.php":               {},
+		"/vendor/a/jalan.php/x":             {},
+		"/vendor/b/":                        {},
+		"/vendor/a/a.js":                    berkas("vendor/a/a.js"),
+		"/.well-known/acme-challenge/kunci": berkas(".well-known/acme-challenge/kunci"),
+		"/.well-known/.rahasia":             {},
+		"/a\x00b":                           {skrip: "/index.php"},
+	} {
+		if x := s.cari(jalur); x != mau {
+			t.Errorf("%q: dapat %+v, harusnya %+v", jalur, x, mau)
+		}
+	}
+	if err := os.Remove(filepath.Join(filepath.FromSlash(s.folder), "index.php")); err != nil {
+		t.Fatal(err)
+	}
+	if x := s.cari("/tidak/ada"); x != (tujuan{}) {
+		t.Errorf("tanpa index.php harus tidak ditemukan: %+v", x)
+	}
+}
+
+func TestPelayan(t *testing.T) {
+	t.Parallel()
+	s, log := situsUji(t, 2, "web/index.php", "web/info.php", "web/aset/a.css", "web/aset/data")
+	besar := bytes.Repeat([]byte("0123456789abcdef"), 40_000) // 640 KB, jauh di atas satu rekaman
+	s.tiruFPM(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/besar":
+			w.Header().Set("Content-Type", "application/x-uji")
+			_, _ = w.Write(besar)
+		case "/buat":
+			b, err := io.ReadAll(r.Body)
+			h := sha256.Sum256(b)
+			w.Header()["Set-Cookie"] = []string{"a=1", "b=2"}
+			w.Header().Set("Location", "/hasil")
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprintf(w, "%s %d %d %x %v", r.Header.Get("Content-Type"), r.ContentLength, len(b), h[:4], err)
+		case "/kosong":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"cgi": fcgi.ProcessEnv(r), "alamat": r.URL.RequestURI(), "host": r.Host, "aman": r.TLS != nil, "dari": r.RemoteAddr, "kepala": r.Header})
+		}
+	})
+	u := s.buka(t)
+	lihat := func(isi string) (m struct {
+		CGI          map[string]string
+		Alamat, Host string
+		Aman         bool
+		Dari         string
+		Kepala       http.Header
+	}) {
+		if err := json.Unmarshal([]byte(isi), &m); err != nil {
+			t.Fatalf("%v: %s", err, isi)
+		}
+		return m
+	}
+
+	r, isi := minta(t, "GET", u+"/info.php/a%20b?x=1&y=%2F", nil, "Cookie", "a=1", "X-Uji", "ya", "X_Real_IP", "192.0.2.1", "Proxy", "http://192.0.2.1")
+	m := lihat(isi)
+	for k, v := range map[string]string{"SCRIPT_FILENAME": s.folder + "/info.php", "DOCUMENT_ROOT": s.folder, "DOCUMENT_URI": "/info.php/a b", "REDIRECT_STATUS": "200"} {
+		if m.CGI[k] != v {
+			t.Errorf("%s: %q, harusnya %q", k, m.CGI[k], v)
+		}
+	}
+	if r.StatusCode != 200 || !strings.HasPrefix(m.Dari, "127.0.0.1:") || m.Alamat != "/info.php/a%20b?x=1&y=%2F" || m.Host != strings.TrimPrefix(u, "http://") || m.Aman || m.CGI["HTTPS"] != "" {
+		t.Errorf("%d %+v", r.StatusCode, m)
+	}
+	if m.Kepala.Get("X-Uji") != "ya" || m.Kepala.Get("Cookie") != "a=1" || m.Kepala.Get("X-Real-Ip") != "" || m.Kepala.Get("Proxy") != "" {
+		t.Errorf("kepala: %v", m.Kepala)
+	}
+
+	// Lewat Cloudflare Tunnel, yang menghubungi dari mesin yang sama: alamat dan skema aslinya dipakai.
+	_, isi = minta(t, "GET", u+"/", nil, "Cf-Connecting-Ip", "203.0.113.7", "X-Forwarded-Proto", "https")
+	if m := lihat(isi); m.Dari != "203.0.113.7:0" || !m.Aman || m.CGI["SERVER_PORT"] != "443" {
+		t.Errorf("lewat tunnel: %+v", m)
+	}
+	// Dari mesin lain kepala yang sama bisa dikarang, jadi diabaikan.
+	w, q := httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil)
+	q.RemoteAddr = "192.0.2.9:4321"
+	q.Header.Set("Cf-Connecting-Ip", "203.0.113.7")
+	q.Header.Set("X-Forwarded-Proto", "https")
+	s.ServeHTTP(w, q)
+	if m := lihat(w.Body.String()); m.Dari != q.RemoteAddr || m.Aman {
+		t.Errorf("dari mesin lain: %+v", m)
+	}
+	// Pustaka Go tidak meneruskan PATH_INFO, jadi dicari di isi rekamannya: panjang nama, panjang nilai, lalu keduanya.
+	if b := s.param(nil, q, tujuan{skrip: "/info.php", sisa: "/a b"}, 0); !bytes.Contains(b, []byte("\x09\x04PATH_INFO/a b")) {
+		t.Errorf("%q", b)
+	}
+
+	for _, n := range []int{0, 10, maksBadanRAM, maksBadanRAM + 1, len(besar)} {
+		h := sha256.Sum256(besar[:n])
+		r, isi := minta(t, "POST", u+"/buat", bytes.NewReader(besar[:n]), "Content-Type", "text/x-uji")
+		if mau := fmt.Sprintf("text/x-uji %d %d %x <nil>", n, n, h[:4]); r.StatusCode != 201 || isi != mau || len(r.Header["Set-Cookie"]) != 2 || r.Header.Get("Location") != "/hasil" {
+			t.Errorf("kiriman %d byte: %d %q, harusnya %q", n, r.StatusCode, isi, mau)
+		}
+	}
+	// Panjangnya tidak disebut di depan.
+	if r, isi := minta(t, "POST", u+"/buat", io.MultiReader(bytes.NewReader(besar[:100]), bytes.NewReader(besar[:50])), "Content-Type", "x/y"); r.StatusCode != 201 || !strings.HasPrefix(isi, "x/y 150 150 ") {
+		t.Errorf("%d %q", r.StatusCode, isi)
+	}
+	if l, _ := os.ReadDir(s.sementara); len(l) != 1 {
+		t.Errorf("kiriman besar tertinggal di disk: %v", l)
+	}
+	if r, isi := minta(t, "GET", u+"/besar", nil); isi != string(besar) || r.Header.Get("Content-Type") != "application/x-uji" {
+		t.Errorf("jawaban besar tidak utuh: %d byte", len(isi))
+	}
+	if r, isi := minta(t, "HEAD", u+"/besar", nil); r.StatusCode != 200 || isi != "" {
+		t.Errorf("%d %q", r.StatusCode, isi)
+	}
+	if r, _ := minta(t, "GET", u+"/kosong", nil); r.StatusCode != 204 {
+		t.Errorf("%d", r.StatusCode)
+	}
+	if r, _ := minta(t, "GET", u+"/", nil); r.ContentLength <= 0 {
+		t.Error("jawaban pendek harus menyebut panjangnya")
+	}
+
+	r, isi = minta(t, "GET", u+"/aset/a.css", nil)
+	if r.StatusCode != 200 || isi != "isi web/aset/a.css" || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/css") {
+		t.Errorf("%d %q %v", r.StatusCode, isi, r.Header)
+	}
+	if r, _ := minta(t, "GET", u+"/aset/a.css", nil, "If-None-Match", r.Header.Get("Etag")); r.StatusCode != 304 {
+		t.Errorf("berkas yang sama tidak perlu dikirim lagi: %d", r.StatusCode)
+	}
+	if r, _ := minta(t, "GET", u+"/aset/data", nil); r.Header.Get("Content-Type") != "application/octet-stream" {
+		t.Errorf("jenis berkas tidak boleh ditebak: %v", r.Header)
+	}
+	if r, _ := minta(t, "POST", u+"/aset/a.css", nil); r.StatusCode != 405 {
+		t.Errorf("%d", r.StatusCode)
+	}
+	if r, _ := minta(t, "GET", u+"/.env", nil); r.StatusCode != 404 {
+		t.Errorf("%d", r.StatusCode)
+	}
+	q = httptest.NewRequest("POST", "/buat", strings.NewReader("x"))
+	q.ContentLength = s.maksUnggah + 1
+	w = httptest.NewRecorder()
+	if s.ServeHTTP(w, q); w.Code != 413 || !strings.Contains(log.String(), "POST /buat: kiriman lebih dari 100 MB") {
+		t.Errorf("%d %s", w.Code, log)
+	}
+}
+
+func TestJawaban(t *testing.T) {
+	t.Parallel()
+	for nama, x := range map[string]struct {
+		jawab        func(b *bytes.Buffer)
+		status       int
+		isi, catatan string
+	}{
+		"rekaman lain dilewati": {func(b *bytes.Buffer) {
+			tulisRekaman(b, 7, []byte("pesan galat bukan untuk pengunjung"))
+			b.Write([]byte{1, cgiKeluar, 0, 1, 0, 35, 5, 0}) // 35 byte isi, lalu 5 byte penggenap
+			b.WriteString("Status: 500 X\r\nX-Uji: 1\r\n\r\ngalat+++12345")
+			tulisRekaman(b, cgiSelesai, make([]byte, 8))
+		}, 500, "galat+++", ""},
+		"pekerja mati sebelum menjawab": {func(b *bytes.Buffer) {}, 502, "PHP berhenti sebelum menjawab.\n", "pekerja PHP mati di tengah jalan"},
+		"bukan jawaban CGI": {func(b *bytes.Buffer) {
+			tulisRekaman(b, cgiKeluar, []byte("tanpa kepala"))
+			tulisRekaman(b, cgiSelesai, make([]byte, 8))
+		}, 502, "PHP berhenti sebelum menjawab.\n", "GET /: PHP berhenti sebelum menjawab"},
+	} {
+		t.Run(nama, func(t *testing.T) {
+			t.Parallel()
+			s, log := situsUji(t, 1, "web/index.php")
+			s.tiruMentah(t, x.jawab)
+			r, isi := minta(t, "GET", s.buka(t)+"/", nil)
+			if r.StatusCode != x.status || isi != x.isi || !strings.Contains(log.String(), x.catatan) {
+				t.Errorf("%d %q, catatan %q", r.StatusCode, isi, log)
+			}
+			if _, ada := r.Header["Content-Type"]; ada && x.status == 500 {
+				t.Errorf("jenis isinya ditebak: %q", r.Header)
+			}
+		})
+	}
+
+	// Jawaban yang terpotong harus terlihat putus, bukan seperti halaman yang lengkap.
+	s, _ := situsUji(t, 1, "web/index.php")
+	s.tiruMentah(t, func(b *bytes.Buffer) {
+		tulisRekaman(b, cgiKeluar, append([]byte("Content-Type: text/html\r\n\r\n"), bytes.Repeat([]byte("x"), 100_000)...))
+	})
+	r, err := http.Get(s.buka(t) + "/")
+	if err == nil {
+		_, err = io.ReadAll(r.Body)
+		r.Body.Close()
+	}
+	if err == nil {
+		t.Error("jawaban terpotong dikira lengkap")
+	}
+
+	mati, _ := situsUji(t, 1, "web/index.php")
+	if r, _ := minta(t, "GET", mati.buka(t)+"/", nil); r.StatusCode != 502 || mati.siap() {
+		t.Errorf("PHP-FPM belum jalan: %d", r.StatusCode)
+	}
+}
+
+func TestAntre(t *testing.T) {
+	t.Parallel()
+	s, _ := situsUji(t, 2, "web/index.php")
+	var kini, puncak atomic.Int32
+	s.tiruFPM(t, func(w http.ResponseWriter, _ *http.Request) {
+		n := kini.Add(1)
+		for p := puncak.Load(); n > p && !puncak.CompareAndSwap(p, n); p = puncak.Load() {
+		}
+		time.Sleep(20 * time.Millisecond)
+		kini.Add(-1)
+		_, _ = w.Write([]byte("ok"))
+	})
+	u := s.buka(t)
+	var g sync.WaitGroup
+	for range 12 {
+		g.Go(func() {
+			if r, isi := minta(t, "GET", u+"/", nil); r.StatusCode != 200 || isi != "ok" {
+				t.Errorf("%d %s", r.StatusCode, isi)
+			}
+		})
+	}
+	g.Wait()
+	if puncak.Load() != 2 || s.antre.Load() != 0 {
+		t.Errorf("paling banyak %d permintaan bersamaan, sisa antrean %d", puncak.Load(), s.antre.Load())
+	}
+	// Semua pekerja sibuk: yang pengunjungnya pergi tidak ikut dikerjakan, dan antreannya ada batasnya.
+	s.pekerja <- struct{}{}
+	s.pekerja <- struct{}{}
+	ctx, batal := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer batal()
+	if err := s.tunggu(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("%v", err)
+	}
+	s.antre.Store(maksAntre)
+	if r, _ := minta(t, "GET", u+"/", nil); r.StatusCode != 503 || r.Header.Get("Retry-After") == "" {
+		t.Errorf("%d", r.StatusCode)
+	}
+}
+
+func TestPilihan(t *testing.T) {
+	d := t.TempDir()
+	for _, n := range []string{"laravel/public/index.php", "laravel/index.php", "wp/index.php", "statis/public/index.html", "lain/web/index.php", "kosong/src/a.php"} {
+		f := filepath.Join(d, filepath.FromSlash(n))
+		if err := errors.Join(os.MkdirAll(filepath.Dir(f), 0o755), os.WriteFile(f, nil, 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PORT", "3005")
+	for _, x := range []struct {
+		arg        string
+		web, galat string
+	}{
+		{"laravel", "laravel/public", ""},
+		{"wp", "wp", ""},
+		{"statis", "statis/public", ""},
+		{"-web web lain", "lain/web", ""},
+		{"lain", "", "tidak ketemu index.php"},
+		{"-web web laravel", "", "folder web web tidak berisi index.php"},
+		{"-web ../wp laravel", "", "harus di dalam folder aplikasi"},
+		{"", "", "sebutkan satu folder aplikasi"},
+		{"wp statis", "", "sebutkan satu folder aplikasi"},
+		{"-port 70000 wp", "", "port 70000 tidak sah"},
+		{"-pekerja 0 wp", "", "pekerja harus"},
+		{"-memori 8 wp", "", "memori paling kecil"},
+	} {
+		arg := strings.Fields(x.arg)
+		for i := range arg {
+			if _, err := os.Stat(filepath.Join(d, arg[i])); err == nil && (i == 0 || arg[i-1] != "-web") {
+				arg[i] = filepath.Join(d, arg[i])
+			}
+		}
+		s, err := bacaPilihan(arg)
+		switch {
+		case x.galat == "" && (err != nil || s.web != filepath.Join(d, filepath.FromSlash(x.web)) || s.port != 3005):
+			t.Errorf("%s: %+v %v", x.arg, s, err)
+		case x.galat != "" && (err == nil || !strings.Contains(err.Error(), x.galat)):
+			t.Errorf("%s: %v, harusnya memuat %q", x.arg, err, x.galat)
+		}
+	}
+	if s, err := bacaPilihan([]string{"-versi"}); s != nil || err != nil {
+		t.Errorf("%v %v", s, err)
+	}
+}
+
+func TestSetelan(t *testing.T) {
+	for _, x := range []struct {
+		memori int
+		tz     string
+		mau    []string
+	}{
+		{256, "Asia/Jayapura", []string{`date.timezone="Asia/Jayapura"`, `memory_limit="128M"`, `opcache.memory_consumption="64"`, `opcache.interned_strings_buffer="8"`, `session.save_path="/x/sesi"`, `post_max_size="100M"`}},
+		{64, "tidak/ada\"\nextension=x", []string{`date.timezone="UTC"`, `memory_limit="32M"`, `opcache.memory_consumption="16"`, `opcache.interned_strings_buffer="4"`}},
+		{4096, "UTC", []string{`memory_limit="512M"`, `opcache.memory_consumption="128"`}},
+	} {
+		t.Setenv("TZ", x.tz)
+		l := strings.Join((&setelan{memori: x.memori, unggah: 100, ini: []string{"memory_limit=1G"}}).setelanPHP("/x"), " ")
+		for _, y := range x.mau {
+			if !strings.Contains(l, "-d "+y+" ") {
+				t.Errorf("%+v: tidak ada %s di %s", x, y, l)
+			}
+		}
+		if !strings.HasSuffix(l, " -d memory_limit=1G") {
+			t.Errorf("setelan tambahan harus paling akhir supaya menang: %s", l)
+		}
+	}
+	if x := setelanFPM("/tmp/a/fpm.sock", 7); !strings.Contains(x, "\npm.max_children = 7\n") || !strings.Contains(x, "\nlisten = /tmp/a/fpm.sock\n") {
+		t.Error(x)
+	}
+}
