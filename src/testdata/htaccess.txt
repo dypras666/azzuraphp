@@ -3049,6 +3049,8 @@ index.php a.txt
 RewriteEngine On
 RewriteCond %{HTTP_REFERER} .*(казино|порно|ставки).* [NC]
 RewriteRule .* - [F]
+RewriteCond %{QUERY_STRING} ^([a-z0-9_-]+=?)*(казино|порно) [NC]
+RewriteRule .* - [F]
 RewriteCond %{REQUEST_URI} union\s+select
 RewriteRule .* - [G]
 RewriteRule ^artikel/([\p{L}é0-9-]+)$ index.php?a=$1 [NC,L]
@@ -3063,6 +3065,10 @@ RewriteRule ^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10$ index.php?c=$1 [L]
 	410
 /a.txt/union%0Bselect
 	410
+/a.txt/union%01select
+	404
+/a.txt?utm_campaign=newsletter-desember-2026
+	200 berkas a.txt
 /artikel/halo-dunia
 	200 php /index.php ? a=halo-dunia
 /artikel/halo_dunia
