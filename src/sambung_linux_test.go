@@ -118,11 +118,13 @@ func TestSambunganPHP(t *testing.T) {
 			t.Errorf("%s: %d %q", jalur, r.StatusCode, isi)
 		}
 	}
+	cek("/a") // di mesin yang sangat sibuk, pekerjanya bisa terlambat menerima sambungan pertama
+	awal := p.sambungan.Load()
 	for i := range 50 {
 		cek(fmt.Sprintf("/a%d", i))
 	}
-	if n := p.sambungan.Load(); n != 1 {
-		t.Errorf("50 permintaan memakai %d sambungan", n)
+	if n := p.sambungan.Load() - awal; n != 0 {
+		t.Errorf("50 permintaan berikutnya membuka %d sambungan lagi", n)
 	}
 	// Tulisan yang datang sesudah jawabannya selesai tidak boleh masuk ke jawaban berikutnya.
 	for i := range 10 {
@@ -160,8 +162,8 @@ func TestSambunganPHP(t *testing.T) {
 	if n := s.terbuka(); n > 1 {
 		t.Errorf("%d sambungan terbuka untuk satu pekerja", n)
 	}
-	s.sapuPHP(0)
 	for n := 0; p.kini.Load() > 0; n++ {
+		s.sapuPHP(0) // diulang, karena jawabannya sampai sedikit sebelum sambungannya disimpan
 		if time.Sleep(10 * time.Millisecond); n > 200 {
 			t.Fatal("pekerja yang menganggur tidak dilepas")
 		}

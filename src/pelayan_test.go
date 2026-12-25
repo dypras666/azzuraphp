@@ -542,15 +542,13 @@ func TestAntreUrut(t *testing.T) {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	time.Sleep(300 * time.Millisecond)
-	s.lepas()
-	var urut []int
-	for range 6 {
-		urut = append(urut, <-dapat)
-	}
-	mau := []int{0, 1, 2, 3, 4, 5}
+	urut, mau := []int{}, []int{0, 1, 2, 3, 4, 5}
 	if runtime.GOOS == "linux" { // di sistem lain tidak diketahui kalau pengunjungnya pergi
-		mau = []int{-2, 0, 1, 3, 4, 5}
+		urut, mau = append(urut, <-dapat), []int{-2, 0, 1, 3, 4, 5}
+	}
+	s.lepas()
+	for range 6 - len(urut) {
+		urut = append(urut, <-dapat)
 	}
 	if !slices.Equal(urut, mau) {
 		t.Errorf("urutannya %v, harusnya %v", urut, mau)
@@ -560,13 +558,17 @@ func TestAntreUrut(t *testing.T) {
 	ramai := &situs{pekerja: make(chan struct{}, 3)}
 	var kini, puncak, pergi atomic.Int32
 	var g sync.WaitGroup
-	for i := range 120 {
-		k, tamu := sambunganUji(t)
+	var k [120]*sambungan
+	var tamu [120]net.Conn
+	for i := range k { // disiapkan dulu, supaya antreannya panjang juga di mesin yang lambat
+		k[i], tamu[i] = sambunganUji(t)
+	}
+	for i := range k {
 		g.Go(func() {
 			if i%3 == 0 {
-				time.AfterFunc(time.Duration(i)*10*time.Millisecond, func() { _ = tamu.Close() })
+				time.AfterFunc(time.Duration(i)*10*time.Millisecond, func() { _ = tamu[i].Close() })
 			}
-			if ramai.tunggu(k) != nil {
+			if ramai.tunggu(k[i]) != nil {
 				pergi.Add(1)
 				return
 			}
