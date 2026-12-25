@@ -73,6 +73,7 @@ type tujuan struct {
 	kuki     []string
 	jenis    string
 	pengguna string
+	asal     *asal
 	sendiri  bool // dijawab azzuraphp sendiri, bukan aplikasinya
 }
 
@@ -225,6 +226,7 @@ func kirimBerkas(w http.ResponseWriter, r *http.Request, t *tujuan) {
 var (
 	kolamIsi  = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 	kolamBaca = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 16<<10) }}
+	kolamTeks = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 2<<10) }}
 	kolamAlir = sync.Pool{New: func() any { return new([32 << 10]byte) }}
 )
 
@@ -379,7 +381,9 @@ func (s *situs) catat(r *http.Request, f string, a ...any) {
 
 // teruskan mengirim jawaban PHP ke pengunjung. mulai: kepala jawabannya sudah terkirim.
 func teruskan(w http.ResponseWriter, r *http.Request, j *jawabanCGI) (mulai bool, err error) {
-	teks := bufio.NewReaderSize(j, 2<<10)
+	teks := kolamTeks.Get().(*bufio.Reader)
+	teks.Reset(j)
+	defer func() { teks.Reset(nil); kolamTeks.Put(teks) }()
 	kepala, err := textproto.NewReader(teks).ReadMIMEHeader()
 	if err != nil {
 		return false, err

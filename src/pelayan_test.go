@@ -462,3 +462,15 @@ func TestSetelan(t *testing.T) {
 		t.Error(x)
 	}
 }
+
+func TestIntiPelayan(t *testing.T) {
+	for _, x := range []struct {
+		pekerja, ada int
+		diatur       bool
+		mau          int
+	}{{1, 4, false, 1}, {8, 4, false, 1}, {9, 4, false, 2}, {256, 4, false, 4}, {6, 1, false, 1}, {6, 3, true, 3}} {
+		if n := intiPelayan(x.pekerja, x.ada, x.diatur); n != x.mau {
+			t.Errorf("%d pekerja di %d inti (diatur sendiri: %v) memakai %d inti, seharusnya %d", x.pekerja, x.ada, x.diatur, n, x.mau)
+		}
+	}
+}

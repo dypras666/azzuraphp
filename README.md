@@ -17,6 +17,8 @@ Yang tidak pernah dikirim ke pengunjung: berkas berawalan titik seperti `.env` d
 
 OPcache menyala. `memory_limit` dan ukuran OPcache dihitung dari jatah RAM aplikasinya. Galat PHP masuk log, tidak terlihat pengunjung.
 
+Pelayannya memakai satu inti CPU untuk tiap delapan pekerja, karena kerja beratnya ada di PHP. Jumlah lain bisa diisi lewat variabel `GOMAXPROCS`.
+
 ## .htaccess
 
 `.htaccess` di folder web dan di semua folder di bawahnya diikuti. Perubahannya terbaca paling lama satu detik kemudian, tanpa menyalakan ulang.

@@ -784,7 +784,7 @@ func (s *situs) ikutiAturan(w http.ResponseWriter, r *http.Request, jalur string
 	if x := p.at.galat[t.status]; x != "" && x != "default" {
 		t = p.halamanGalat(t.status, x)
 	}
-	t.args, t.aturan, t.env, t.kuki, t.jenis, t.pengguna = p.args, p.at, p.env, p.kuki, p.jenis, p.pengguna
+	t.args, t.aturan, t.env, t.kuki, t.jenis, t.pengguna, t.asal = p.args, p.at, p.env, p.kuki, p.jenis, p.pengguna, &p.asal
 	t.sendiri = t.skrip == "" && t.berkas == ""
 	for _, x := range t.kuki {
 		w.Header().Add("Set-Cookie", x)

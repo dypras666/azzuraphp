@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -116,6 +117,15 @@ security.limit_extensions = .php
 `, soket, pekerja)
 }
 
+// intiPelayan: satu inti cukup untuk meneruskan pekerjaan delapan pekerja PHP. Dengan lebih banyak inti, seperlima CPU azzuraphp
+// habis untuk saling membangunkan. Variabel GOMAXPROCS tetap dituruti.
+func intiPelayan(pekerja, ada int, diatur bool) int {
+	if diatur {
+		return ada
+	}
+	return min(ada, (pekerja+7)/8)
+}
+
 // jalankan menyalakan PHP-FPM lalu melayani pengunjung sampai diminta berhenti. Kalau PHP-FPM mati, azzuraphp ikut berhenti
 // supaya systemd menyalakan keduanya lagi.
 func (s *setelan) jalankan() error {
@@ -179,6 +189,7 @@ func (s *setelan) jalankan() error {
 	}
 	// Pelayannya hanya meneruskan, jadi sampahnya dibuang lebih sering daripada bawaan Go supaya RAM-nya tetap kecil.
 	debug.SetGCPercent(50)
+	runtime.GOMAXPROCS(intiPelayan(s.pekerja, runtime.GOMAXPROCS(0), os.Getenv("GOMAXPROCS") != ""))
 	pelayan := buatPelayan(situs)
 	gagal := make(chan error, 1)
 	go func() { gagal <- pelayan.Serve(pintu) }()

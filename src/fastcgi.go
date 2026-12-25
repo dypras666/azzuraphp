@@ -110,7 +110,11 @@ func (s *situs) param(b []byte, r *http.Request, t *tujuan, panjang int64) []byt
 		p("AUTH_TYPE", "Basic")
 		p("REMOTE_USER", t.pengguna)
 	}
-	a := asalnya(r)
+	a := t.asal
+	if a == nil {
+		x := asalnya(r)
+		a = &x
+	}
 	if a.sini != "" {
 		p("SERVER_ADDR", a.sini)
 	}
