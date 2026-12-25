@@ -3,15 +3,14 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net"
 	"net/http"
 	"net/textproto"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -39,6 +38,13 @@ type situs struct {
 	pekerja    chan struct{} // satu tempat untuk tiap pekerja PHP
 	antre      atomic.Int32
 	log        io.Writer
+
+	berkasTanya string     // letak skripTanya
+	kunci       sync.Mutex // menjaga dua catatan di bawah
+	catatanHt   map[string]*catatanFolder
+	sandiBenar  map[[32]byte]bool
+	kunciIni    sync.Mutex
+	iniAsli     map[string]*string // setelan PHP yang pernah diubah lewat .htaccess, dan nilai aslinya
 }
 
 // siap menjawab apakah PHP-FPM sudah membuka soketnya.
@@ -51,11 +57,23 @@ func (s *situs) siap() bool {
 	return true
 }
 
-// tujuan adalah jawaban untuk satu alamat: skrip yang dijalankan, berkas yang dikirim, atau folder yang kurang garis miring.
+// tujuan adalah jawaban untuk satu alamat: skrip yang dijalankan, berkas yang dikirim, pengalihan, atau penolakan.
 type tujuan struct {
 	skrip, sisa string // sisa adalah alamat di belakang nama skrip, misalnya /index.php/produk/1
 	berkas      string
-	alih        string
+	alih        string // isi kepala Location
+	pesan       string // isi halaman galat
+	status      int    // untuk skrip dan berkas: status pengganti 200, misalnya 404 untuk halaman ErrorDocument
+	args        string // query yang dibaca PHP
+
+	// Dari .htaccess.
+	aturan   *aturan
+	env      map[string]string
+	php      string // isi PHP_VALUE
+	kuki     []string
+	jenis    string
+	pengguna string
+	sendiri  bool // dijawab azzuraphp sendiri, bukan aplikasinya
 }
 
 // tertutup: yang tidak pernah dikirim ke pengunjung. Berkas berawalan titik biasanya berisi sandi, misalnya .env dan .git.
@@ -95,78 +113,71 @@ func (s *situs) berkasAda(jalur string) bool {
 	return st != nil && st.Mode().IsRegular()
 }
 
-// cari meniru aturan yang lazim untuk PHP: berkasnya kalau ada, lalu isi foldernya, dan selain itu index.php di folder web.
-func (s *situs) cari(jalur string) (t tujuan) {
-	bersih := path.Clean(jalur)
-	if tertutup(bersih) {
-		return t
-	}
-	garis := strings.HasSuffix(jalur, "/")
-	jalankan := func(skrip, sisa string) tujuan {
-		if strings.Contains(skrip, "/vendor/") { // kode pustaka Composer tidak pernah dibuka langsung, dan ada yang bisa dipakai menyusup
-			return tujuan{}
-		}
-		return tujuan{skrip: skrip, sisa: sisa}
-	}
-	nama, st := s.stat(bersih)
+// layani menentukan cara mengirim satu berkas yang ada.
+func (s *situs) layani(jalur string, j jejak) tujuan {
 	switch {
-	case st != nil && st.IsDir():
+	case kodePHP(jalur):
+		// Kode pustaka Composer tidak pernah dibuka langsung, dan ada yang bisa dipakai menyusup.
+		if path.Ext(jalur) == ".php" && j.st.Mode().IsRegular() && !strings.Contains(jalur, "/vendor/") {
+			return tujuan{skrip: jalur, sisa: j.sisa}
+		}
+	case j.st.Mode().IsRegular() && j.sisa == "":
+		return tujuan{berkas: j.nama}
+	}
+	return tujuan{status: http.StatusNotFound}
+}
+
+// cari meniru aturan yang lazim untuk PHP: berkasnya kalau ada, lalu isi foldernya, dan selain itu index.php di folder web.
+func (s *situs) cari(jalur, args string, j jejak) tujuan {
+	switch {
+	case j.folder:
+		folder := strings.TrimSuffix(jalur, "/") + "/"
 		for _, x := range []string{"index.php", "index.html"} {
-			depan := path.Join(bersih, x)
-			if !s.berkasAda(depan) {
+			if !s.berkasAda(folder + x) {
 				continue
 			}
-			if !garis {
-				return tujuan{alih: bersih + "/"}
+			if folder != jalur {
+				return tujuan{status: http.StatusMovedPermanently, alih: lolosJalur(folder) + sambungQuery(args)}
 			}
-			if x == "index.php" {
-				return jalankan(depan, "")
-			}
-			return tujuan{berkas: filepath.Join(nama, x)}
+			return s.layani(folder+x, s.telusuri(folder+x))
 		}
-	case st != nil && kodePHP(bersih):
-		if path.Ext(bersih) != ".php" || !st.Mode().IsRegular() {
-			return t
-		}
-		if garis {
-			return jalankan(bersih, "/")
-		}
-		return jalankan(bersih, "")
-	case st != nil && st.Mode().IsRegular() && !garis:
-		return tujuan{berkas: nama}
-	case st == nil:
-		// /index.php/produk/1: skripnya di tengah alamat.
-		for i := 0; ; {
-			n := strings.Index(bersih[i:], ".php/")
-			if n < 0 {
-				break
-			}
-			i += n + len(".php")
-			if s.berkasAda(bersih[:i]) {
-				sisa := bersih[i:]
-				if garis {
-					sisa += "/"
-				}
-				return jalankan(bersih[:i], sisa)
-			}
-		}
-		if path.Ext(bersih) == ".php" {
-			return t // skrip yang dicari bot, misalnya /wp-login.php, tidak perlu membangunkan PHP
-		}
+	case j.st != nil && (j.sisa == "" || path.Ext(j.nama) == ".php"):
+		return s.layani(j.nama[len(s.folder):], j)
+	case j.st == nil && path.Ext(jalur) == ".php":
+		return tujuan{status: http.StatusNotFound} // skrip yang dicari bot, misalnya /wp-login.php, tidak perlu membangunkan PHP
 	}
 	if s.berkasAda(skripDepan) {
-		t.skrip = skripDepan
+		return tujuan{skrip: skripDepan}
 	}
-	return t
+	return tujuan{status: http.StatusNotFound}
 }
 
 func (s *situs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	jalur := r.URL.Path
-	if !strings.HasPrefix(jalur, "/") {
+	jalur, args := r.URL.Path, r.URL.RawQuery
+	if !strings.HasPrefix(jalur, "/") || strings.IndexByte(jalur, 0) >= 0 {
 		http.Error(w, "Alamat tidak sah.", http.StatusBadRequest)
 		return
 	}
-	t := s.cari(jalur)
+	if jalur = rapikan(jalur); tertutup(jalur) {
+		s.kirim(w, r, &tujuan{status: http.StatusNotFound})
+		return
+	}
+	j := s.telusuri(jalur)
+	if len(j.aturan) > 0 {
+		s.ikutiAturan(w, r, jalur, j)
+		return
+	}
+	t := s.cari(jalur, args, j)
+	t.args = args
+	s.kirim(w, r, &t)
+}
+
+// Pesan untuk pengunjung kalau alamatnya tidak bisa dilayani.
+var pesanTolak = map[int]string{http.StatusUnauthorized: "Halaman ini meminta nama dan sandi.", http.StatusForbidden: "Halaman ini tidak boleh dibuka.",
+	http.StatusNotFound: "Tidak ditemukan.", http.StatusGone: "Halaman ini sudah dihapus.",
+	http.StatusInternalServerError: "Aturan di .htaccess tidak bisa dijalankan. Rinciannya ada di log aplikasi."}
+
+func (s *situs) kirim(w http.ResponseWriter, r *http.Request, t *tujuan) {
 	switch {
 	case t.skrip != "":
 		s.jalankan(w, r, t)
@@ -174,22 +185,23 @@ func (s *situs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "Alamat ini hanya bisa dibaca.", http.StatusMethodNotAllowed)
 	case t.berkas != "":
-		kirimBerkas(w, r, t.berkas)
+		kirimBerkas(w, r, t)
 	case t.alih != "":
-		w.Header().Set("Location", (&url.URL{Path: t.alih, RawQuery: r.URL.RawQuery}).String())
-		w.WriteHeader(http.StatusMovedPermanently)
+		w.Header().Set("Location", t.alih)
+		w.WriteHeader(t.status)
+	case t.status < 300:
+		w.WriteHeader(t.status)
+	case t.pesan != "":
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(t.status)
+		_, _ = io.WriteString(w, t.pesan)
 	default:
-		http.Error(w, "Tidak ditemukan.", http.StatusNotFound)
+		http.Error(w, cmp.Or(pesanTolak[t.status], http.StatusText(t.status)), t.status)
 	}
 }
 
-// jenisTambahan melengkapi daftar bawaan Go, karena Debian minimal tidak punya /etc/mime.types.
-var jenisTambahan = map[string]string{".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
-	".txt": "text/plain; charset=utf-8", ".csv": "text/csv; charset=utf-8", ".map": "application/json", ".webmanifest": "application/manifest+json",
-	".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".mp4": "video/mp4", ".webm": "video/webm", ".zip": "application/zip"}
-
-func kirimBerkas(w http.ResponseWriter, r *http.Request, nama string) {
-	f, err := os.Open(nama)
+func kirimBerkas(w http.ResponseWriter, r *http.Request, t *tujuan) {
+	f, err := os.Open(t.berkas)
 	if err != nil {
 		http.Error(w, "Tidak ditemukan.", http.StatusNotFound)
 		return
@@ -200,15 +212,11 @@ func kirimBerkas(w http.ResponseWriter, r *http.Request, nama string) {
 		http.Error(w, "Tidak ditemukan.", http.StatusNotFound)
 		return
 	}
-	x := strings.ToLower(filepath.Ext(nama))
-	jenis := jenisTambahan[x]
-	if jenis == "" {
-		jenis = mime.TypeByExtension(x)
+	jenis, bungkus := cmp.Or(t.aturan, &tanpaAturan).jenisBerkas(t.berkas)
+	w.Header().Set("Content-Type", cmp.Or(t.jenis, jenis))
+	if bungkus != "" {
+		w.Header().Set("Content-Encoding", bungkus)
 	}
-	if jenis == "" {
-		jenis = "application/octet-stream" // tidak ditebak dari isinya, supaya unggahan pengunjung tidak dibaca sebagai HTML
-	}
-	w.Header().Set("Content-Type", jenis)
 	w.Header().Set("Etag", fmt.Sprintf(`"%x-%x"`, st.ModTime().UnixNano(), st.Size()))
 	http.ServeContent(w, r, "", st.ModTime(), f)
 }
@@ -294,7 +302,7 @@ func (s *situs) tunggu(ctx context.Context) error {
 	}
 }
 
-func (s *situs) jalankan(w http.ResponseWriter, r *http.Request, t tujuan) {
+func (s *situs) jalankan(w http.ResponseWriter, r *http.Request, t *tujuan) {
 	ctx := r.Context()
 	gagal := func(status int, pesan, f string, a ...any) {
 		if ctx.Err() != nil {
@@ -322,6 +330,7 @@ func (s *situs) jalankan(w http.ResponseWriter, r *http.Request, t tujuan) {
 		return
 	}
 	defer func() { <-s.pekerja }()
+	t.php = s.setelanPHP(r, cmp.Or(t.aturan, &tanpaAturan).php)
 	c, err := (&net.Dialer{}).DialContext(ctx, "unix", s.soket)
 	if err != nil {
 		gagal(http.StatusBadGateway, "PHP sedang tidak bisa dihubungi.", "PHP tidak bisa dihubungi: %v", err)
@@ -388,6 +397,9 @@ func teruskan(w http.ResponseWriter, r *http.Request, j *jawabanCGI) (mulai bool
 	h := w.Header()
 	h["Content-Type"] = nil // yang tidak disebut PHP tidak ditebak dari isinya
 	for k, v := range kepala {
+		if k == "Set-Cookie" {
+			v = append(h[k], v...)
+		}
 		h[k] = v
 	}
 	atur, alir := http.NewResponseController(w), kolamAlir.Get().(*[32 << 10]byte)

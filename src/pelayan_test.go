@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -120,6 +121,14 @@ func TestCari(t *testing.T) {
 	berkas := func(n string) tujuan {
 		return tujuan{berkas: filepath.Join(filepath.FromSlash(s.folder), filepath.FromSlash(n))}
 	}
+	cari := func(jalur string) tujuan {
+		if jalur = rapikan(jalur); tertutup(jalur) {
+			return tujuan{status: 404}
+		}
+		x := s.cari(jalur, "a=1", s.telusuri(jalur))
+		x.berkas = filepath.FromSlash(x.berkas)
+		return x
+	}
 	for jalur, mau := range map[string]tujuan{
 		"/":                                 {skrip: "/index.php"},
 		"/index.php":                        {skrip: "/index.php"},
@@ -132,39 +141,38 @@ func TestCari(t *testing.T) {
 		"/aset/":                            {skrip: "/index.php"},
 		"/aset/a.css":                       berkas("aset/a.css"),
 		"/aset/a.css/":                      {skrip: "/index.php"},
-		"/blog":                             {alih: "/blog/"},
+		"/blog":                             {status: 301, alih: "/blog/?a=1"},
 		"/blog/":                            {skrip: "/blog/index.php"},
-		"/produk":                           {alih: "/produk/"},
+		"/produk":                           {status: 301, alih: "/produk/?a=1"},
 		"/produk/":                          berkas("produk/index.html"),
 		"/aneh.php/isi.txt":                 berkas("aneh.php/isi.txt"),
 		"/aneh.php":                         {skrip: "/index.php"}, // folder
-		"/wp-login.php":                     {},
-		"/a/xmlrpc.php":                     {},
-		"/.env":                             {},
-		"/../.env":                          {},
-		"/aset/../.env":                     {},
-		"/.git/config":                      {},
-		"/blog/.git/":                       {},
-		"/kode.phtml":                       {},
-		"/kode.php.bak":                     {},
-		"/Kode.PHP~":                        {},
-		"/lama.inc":                         {},
-		"/vendor/a/jalan.php":               {},
-		"/vendor/a/jalan.php/x":             {},
-		"/vendor/b/":                        {},
+		"/wp-login.php":                     {status: 404},
+		"/a/xmlrpc.php":                     {status: 404},
+		"/.env":                             {status: 404},
+		"/../.env":                          {status: 404},
+		"/aset/../.env":                     {status: 404},
+		"/.git/config":                      {status: 404},
+		"/blog/.git/":                       {status: 404},
+		"/kode.phtml":                       {status: 404},
+		"/kode.php.bak":                     {status: 404},
+		"/Kode.PHP~":                        {status: 404},
+		"/lama.inc":                         {status: 404},
+		"/vendor/a/jalan.php":               {status: 404},
+		"/vendor/a/jalan.php/x":             {status: 404},
+		"/vendor/b/":                        {status: 404},
 		"/vendor/a/a.js":                    berkas("vendor/a/a.js"),
 		"/.well-known/acme-challenge/kunci": berkas(".well-known/acme-challenge/kunci"),
-		"/.well-known/.rahasia":             {},
-		"/a\x00b":                           {skrip: "/index.php"},
+		"/.well-known/.rahasia":             {status: 404},
 	} {
-		if x := s.cari(jalur); x != mau {
+		if x := cari(jalur); !reflect.DeepEqual(x, mau) {
 			t.Errorf("%q: dapat %+v, harusnya %+v", jalur, x, mau)
 		}
 	}
 	if err := os.Remove(filepath.Join(filepath.FromSlash(s.folder), "index.php")); err != nil {
 		t.Fatal(err)
 	}
-	if x := s.cari("/tidak/ada"); x != (tujuan{}) {
+	if x := cari("/tidak/ada"); x.status != 404 {
 		t.Errorf("tanpa index.php harus tidak ditemukan: %+v", x)
 	}
 }
@@ -234,7 +242,7 @@ func TestPelayan(t *testing.T) {
 		t.Errorf("dari mesin lain: %+v", m)
 	}
 	// Pustaka Go tidak meneruskan PATH_INFO, jadi dicari di isi rekamannya: panjang nama, panjang nilai, lalu keduanya.
-	if b := s.param(nil, q, tujuan{skrip: "/info.php", sisa: "/a b"}, 0); !bytes.Contains(b, []byte("\x09\x04PATH_INFO/a b")) {
+	if b := s.param(nil, q, &tujuan{skrip: "/info.php", sisa: "/a b"}, 0); !bytes.Contains(b, []byte("\x09\x04PATH_INFO/a b")) {
 		t.Errorf("%q", b)
 	}
 

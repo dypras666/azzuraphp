@@ -343,3 +343,49 @@ func anakDari(t *testing.T, induk int) (l []int) {
 	}
 	return l
 }
+
+// TestHtaccessSungguhan: .htaccess yang dibaca bersama PHP-FPM sungguhan, dengan satu pekerja supaya bekas permintaan sebelumnya terlihat.
+func TestHtaccessSungguhan(t *testing.T) {
+	t.Parallel()
+	j := nyalakan(t, "-pekerja", "1")
+	web := filepath.Join(j.folder, "public")
+	lihat := `<?php echo ini_get('precision'), ' ', ini_get('display_errors'), ' ', ini_get('memory_limit'), ' ', $_SERVER['UJI_HT'] ?? '-', ' ', getenv('UJI_HT') ?: '-', ' ', $_SERVER['REMOTE_USER'] ?? '-';`
+	for n, isi := range map[string]string{
+		".htaccess":       "SetEnv UJI_HT satu\nRewriteEngine On\nRewriteCond %{REQUEST_FILENAME} !-f\nRewriteRule ^ index.php [L]\nphp_value memory_limit 99M\n",
+		"lihat.php":       lihat,
+		"anak/.htaccess":  "RewriteEngine Off\nphp_value precision 5\nphp_flag display_errors on\nphp_value tidak.ada 1\nphp_value opcache.memory_consumption 9\n",
+		"anak/lihat.php":  lihat,
+		"sandi/.htaccess": "AuthType Basic\nAuthName Uji\nAuthUserFile .htpasswd\nRequire valid-user\n",
+		"sandi/lihat.php": lihat,
+		"buat.php":        `<?php echo password_hash('rahasia', PASSWORD_BCRYPT, ['cost' => 5]);`,
+	} {
+		tulisBerkas(t, filepath.Join(web, n), isi)
+	}
+	time.Sleep(lamaCatatan)
+	_, sidik := j.isi(t, "/buat.php")
+	tulisBerkas(t, filepath.Join(web, "sandi/.htpasswd"), "budi:"+sidik+"\n")
+	for _, x := range []struct {
+		jalur, kepala string
+		kode          int
+		mau           string
+	}{
+		{"/produk/1?a=b", "", 200, "depan /produk/1?a=b"},
+		{"/lihat.php", "", 200, "14 0 99M satu satu -"},
+		{"/anak/lihat.php", "", 200, "5 1 99M satu satu -"},
+		{"/lihat.php", "", 200, "14 0 99M satu satu -"},
+		{"/anak/lihat.php", "", 200, "5 1 99M satu satu -"},
+		{"/sandi/lihat.php", "", 401, "Halaman ini meminta nama dan sandi.\n"},
+		{"/sandi/lihat.php", "Basic YnVkaTpzYWxhaA==", 401, "Halaman ini meminta nama dan sandi.\n"},
+		{"/sandi/lihat.php", "Basic YnVkaTpyYWhhc2lh", 200, "14 0 99M satu satu budi"},
+		{"/sandi/lihat.php", "Basic YnVkaTpyYWhhc2lh", 200, "14 0 99M satu satu budi"},
+		{"/sandi/.htpasswd", "Basic YnVkaTpyYWhhc2lh", 404, "Tidak ditemukan.\n"},
+	} {
+		var k []string
+		if x.kepala != "" {
+			k = []string{"Authorization", x.kepala}
+		}
+		if kode, isi := j.isi(t, x.jalur, k...); kode != x.kode || isi != x.mau {
+			t.Errorf("%s: %d %q, harusnya %d %q", x.jalur, kode, isi, x.kode, x.mau)
+		}
+	}
+}

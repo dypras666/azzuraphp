@@ -9,13 +9,35 @@ azzuraphp menjawab pengunjung, mengirim berkas statis, dan menyalakan PHP-FPM. P
 ## Cara kerja
 
 1. **Berkas statis** di folder web dikirim langsung.
-2. **Alamat lain** dikerjakan PHP: skrip `.php` yang diminta, atau `index.php` di folder web kalau tidak ada berkasnya.
+2. **Alamat lain** dikerjakan PHP: skrip `.php` yang diminta, atau `index.php` di folder web kalau tidak ada berkasnya. Kalau ada `.htaccess`, aturan di dalamnya diikuti.
 3. **Pekerja PHP** dinyalakan saat ada permintaan dan dihentikan setelah satu menit menganggur. Permintaan yang belum kebagian pekerja antre di azzuraphp.
 4. **Kiriman besar** ditaruh di disk sampai lengkap, baru diserahkan ke PHP. Pengunjung yang sambungannya lambat tidak menahan pekerja.
 
 Yang tidak pernah dikirim ke pengunjung: berkas berawalan titik seperti `.env` dan `.git`, salinan kode seperti `config.php.bak`, dan skrip PHP di folder `vendor`.
 
 OPcache menyala. `memory_limit` dan ukuran OPcache dihitung dari jatah RAM aplikasinya. Galat PHP masuk log, tidak terlihat pengunjung.
+
+## .htaccess
+
+`.htaccess` di folder web dan di semua folder di bawahnya diikuti. Perubahannya terbaca paling lama satu detik kemudian, tanpa menyalakan ulang.
+
+| Untuk | Yang didukung |
+|---|---|
+| Alamat cantik | `RewriteEngine`, `RewriteRule`, `RewriteCond`, `RewriteBase`, `RewriteOptions`, `FallbackResource`, `DirectoryIndex`, `DirectorySlash` |
+| Pengalihan | `Redirect`, `RedirectMatch`, `RedirectPermanent`, `RedirectTemp` |
+| Hak akses | `Require`, `<RequireAll>`, `<RequireAny>`, `<RequireNone>`, `Order`, `Allow`, `Deny`, `Satisfy`, `SSLRequireSSL` |
+| Folder bersandi | `AuthType Basic`, `AuthName`, `AuthUserFile` |
+| Halaman galat | `ErrorDocument` |
+| Kepala jawaban | `Header`, `RequestHeader`, `ExpiresActive`, `ExpiresByType`, `ExpiresDefault` |
+| Jenis berkas | `AddType`, `ForceType`, `AddCharset`, `AddDefaultCharset`, `AddEncoding` |
+| Variabel dan setelan PHP | `SetEnv`, `UnsetEnv`, `PassEnv`, `SetEnvIf`, `BrowserMatch`, `php_value`, `php_flag` |
+| Bagian bersyarat | `<Files>`, `<FilesMatch>`, `<Limit>`, `<LimitExcept>`, `<IfModule>`, `<IfDefine>`, `<IfVersion>` |
+
+Hasilnya dicocokkan dengan Apache 2.4 lewat 100 lebih contoh aturan di [htaccess.txt](src/testdata/htaccess.txt), termasuk aturan bawaan WordPress, Laravel, CodeIgniter, Symfony, Joomla, dan Drupal. Yang sengaja dibedakan dicatat di sana beserta alasannya. Yang paling terasa:
+
+- Perintah yang belum didukung dilewati dan dicatat di log. Perintah yang salah tulis membuat foldernya berstatus 500, sama seperti di Apache.
+- Hanya berkas `.php` yang dijalankan. Akhiran lain yang didaftarkan sebagai PHP, misalnya `.html`, ditutup supaya kodenya tidak terkirim mentah.
+- Tanpa `RewriteRule`, alamat yang tidak ada berkasnya tetap diserahkan ke `index.php`.
 
 ## Pasang
 
@@ -73,7 +95,7 @@ Di belakang Cloudflare Tunnel, alamat pengunjung dan HTTPS dibaca dari `CF-Conne
 
 ## Yang belum didukung
 
-- `.htaccess`. Alamat yang tidak ada berkasnya selalu diserahkan ke `index.php`.
+- Di `.htaccess`: `<If>`, `Require expr`, `AuthType Digest`, `AuthGroupFile`, `Options MultiViews`, dan `RewriteRule` dengan tanda `P`.
 - `X-Accel-Redirect`, `X-Sendfile`, dan WebSocket.
 - Pemadatan gzip. Di belakang Cloudflare, pemadatan dikerjakan Cloudflare.
 
@@ -86,3 +108,5 @@ Uji dengan PHP-FPM sungguhan ikut jalan kalau PHP-FPM ada di mesinnya. GitHub me
 ```sh
 UJI_FPM=/usr/sbin/php-fpm8.3 go test ./src
 ```
+
+Kalau `UJI_HTTPD` berisi letak program Apache, misalnya `/usr/sbin/apache2`, semua contoh aturan `.htaccess` dijalankan juga di Apache lalu hasilnya dibandingkan.

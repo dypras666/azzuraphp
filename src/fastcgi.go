@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -72,29 +73,49 @@ func tambahParam(b []byte, nama, nilai string) []byte {
 	return append(append(b, nama...), nilai...)
 }
 
-// param menyusun variabel yang dibaca PHP di $_SERVER.
-func (s *situs) param(b []byte, r *http.Request, t tujuan, panjang int64) []byte {
-	p := func(nama, nilai string) { b = tambahParam(b, nama, nilai) }
-	ip, port, _ := net.SplitHostPort(r.RemoteAddr)
-	nama, portTuju := r.Host, ""
+// asal adalah siapa pengunjungnya dan lewat mana ia masuk.
+type asal struct{ ip, port, nama, portTuju, sini, skema string }
+
+func asalnya(r *http.Request) asal {
+	a := asal{nama: r.Host, skema: "http"}
+	a.ip, a.port, _ = net.SplitHostPort(r.RemoteAddr)
 	if h, q, err := net.SplitHostPort(r.Host); err == nil {
-		nama, portTuju = h, q
+		a.nama, a.portTuju = h, q
 	}
-	if a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
-		sini, q, _ := net.SplitHostPort(a.String())
-		p("SERVER_ADDR", sini)
-		portTuju = q
+	if x, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+		a.sini, a.portTuju, _ = net.SplitHostPort(x.String())
 	}
-	skema := "http"
 	// Kepala ini bisa dikarang pengunjung, jadi hanya dipercaya dari mesin sendiri, misalnya dari Cloudflare Tunnel.
-	if x := net.ParseIP(ip); x != nil && x.IsLoopback() {
+	if x := net.ParseIP(a.ip); x != nil && x.IsLoopback() {
 		if asli, err := netip.ParseAddr(r.Header.Get("Cf-Connecting-Ip")); err == nil {
-			ip, port = asli.Unmap().String(), ""
+			a.ip, a.port = asli.Unmap().String(), ""
 		}
 		if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-			skema, portTuju = "https", "443"
-			p("HTTPS", "on")
+			a.skema, a.portTuju = "https", "443"
 		}
+	}
+	return a
+}
+
+// param menyusun variabel yang dibaca PHP di $_SERVER. Yang dari .htaccess ditulis dulu, supaya tidak menimpa yang pokok.
+func (s *situs) param(b []byte, r *http.Request, t *tujuan, panjang int64) []byte {
+	p := func(nama, nilai string) { b = tambahParam(b, nama, nilai) }
+	for nama, nilai := range t.env {
+		p(nama, nilai)
+	}
+	if t.php != "" {
+		p("PHP_VALUE", t.php)
+	}
+	if t.pengguna != "" {
+		p("AUTH_TYPE", "Basic")
+		p("REMOTE_USER", t.pengguna)
+	}
+	a := asalnya(r)
+	if a.sini != "" {
+		p("SERVER_ADDR", a.sini)
+	}
+	if a.skema == "https" {
+		p("HTTPS", "on")
 	}
 	alamat := r.RequestURI
 	if !strings.HasPrefix(alamat, "/") {
@@ -103,12 +124,12 @@ func (s *situs) param(b []byte, r *http.Request, t tujuan, panjang int64) []byte
 	p("GATEWAY_INTERFACE", "CGI/1.1")
 	p("SERVER_SOFTWARE", "azzuraphp")
 	p("SERVER_PROTOCOL", r.Proto)
-	p("SERVER_NAME", nama)
-	p("SERVER_PORT", portTuju)
-	p("REQUEST_SCHEME", skema)
+	p("SERVER_NAME", a.nama)
+	p("SERVER_PORT", a.portTuju)
+	p("REQUEST_SCHEME", a.skema)
 	p("REQUEST_METHOD", r.Method)
 	p("REQUEST_URI", alamat)
-	p("QUERY_STRING", r.URL.RawQuery)
+	p("QUERY_STRING", t.args)
 	p("DOCUMENT_ROOT", s.folder)
 	p("DOCUMENT_URI", t.skrip+t.sisa)
 	p("SCRIPT_NAME", t.skrip)
@@ -116,9 +137,9 @@ func (s *situs) param(b []byte, r *http.Request, t tujuan, panjang int64) []byte
 	if t.sisa != "" {
 		p("PATH_INFO", t.sisa)
 	}
-	p("REMOTE_ADDR", ip)
-	p("REMOTE_PORT", port)
-	p("REDIRECT_STATUS", "200")
+	p("REMOTE_ADDR", a.ip)
+	p("REMOTE_PORT", a.port)
+	p("REDIRECT_STATUS", cmp.Or(t.env["REDIRECT_STATUS"], "200"))
 	p("CONTENT_TYPE", r.Header.Get("Content-Type"))
 	if panjang > 0 {
 		p("CONTENT_LENGTH", strconv.FormatInt(panjang, 10))

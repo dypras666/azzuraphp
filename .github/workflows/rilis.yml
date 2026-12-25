@@ -28,6 +28,7 @@ jobs:
       # Hanya Go yang dipasang langkah "Siapkan Go" yang dipakai. Perintah go tidak mengunduh versi lain sendiri.
       GOTOOLCHAIN: local
       UJI_FPM: /usr/sbin/php-fpm8.3
+      UJI_HTTPD: /usr/sbin/apache2
     steps:
       - name: Ambil kode
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,16 +44,18 @@ jobs:
           # Tidak ada pustaka luar, dan berkas rilis tidak boleh dibangun dari simpanan lama.
           cache: false
 
-      - name: Siapkan PHP
+      # Apache hanya menjadi pembanding untuk aturan .htaccess, jadi cukup programnya.
+      - name: Siapkan PHP dan Apache
         run: |
-          sudo apt-get update -qq && sudo apt-get install -qqy --no-install-recommends php8.3-fpm
+          sudo apt-get update -qq && sudo apt-get install -qqy --no-install-recommends php8.3-fpm apache2-bin
           "$UJI_FPM" -v
+          "$UJI_HTTPD" -v
 
       - name: Uji dan bangun
         # Uji dengan PHP-FPM dilewati kalau PHP-nya tidak ada, jadi dipastikan benar-benar jalan.
         run: |
           [ "$GITHUB_REF_TYPE" != tag ] || export TAG="$GITHUB_REF_NAME"
-          go test -count=1 -v -run 'TestSungguhan|TestHenti|TestMatiMendadak' ./src | tee uji.txt
+          go test -count=1 -v -run 'Sungguhan|TestHenti|TestMatiMendadak' ./src | tee uji.txt
           if grep -q -- '--- SKIP' uji.txt; then echo "::error::Uji dengan PHP-FPM terlewati"; exit 1; fi
           sh bangun.sh
 

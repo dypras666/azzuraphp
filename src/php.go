@@ -143,6 +143,10 @@ func (s *setelan) jalankan() error {
 	if err := os.WriteFile(atur, []byte(setelanFPM(soket, s.pekerja)), 0o600); err != nil {
 		return err
 	}
+	tanya := filepath.Join(sementara, "tanya.php")
+	if err := os.WriteFile(tanya, []byte(skripTanya), 0o600); err != nil {
+		return err
+	}
 	pintu, err := net.Listen("tcp", net.JoinHostPort(s.alamat, strconv.Itoa(s.port))) // yang datang selagi PHP menyala menunggu, bukan ditolak
 	if err != nil {
 		return err
@@ -158,7 +162,7 @@ func (s *setelan) jalankan() error {
 	defer sapu(fpm.Process.Pid)
 	mati := make(chan error, 1)
 	go func() { mati <- fpm.Wait() }()
-	situs := &situs{folder: filepath.ToSlash(s.web), soket: soket, sementara: filepath.Join(kerja, "tmp"), maksUnggah: int64(s.unggah) << 20, pekerja: make(chan struct{}, s.pekerja), log: os.Stderr}
+	situs := &situs{folder: filepath.ToSlash(s.web), soket: soket, sementara: filepath.Join(kerja, "tmp"), maksUnggah: int64(s.unggah) << 20, pekerja: make(chan struct{}, s.pekerja), log: os.Stderr, berkasTanya: tanya}
 	for mulai := time.Now(); !situs.siap(); {
 		select {
 		case err := <-mati:

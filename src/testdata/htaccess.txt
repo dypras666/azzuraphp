@@ -1,0 +1,2790 @@
+=== WordPress
+index.php wp-login.php simpan.php wp-content/a.css wp-content/uploads/foto.jpg wp-admin/index.php
+--- .htaccess
+# BEGIN WordPress
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteBase /
+RewriteRule ^index\.php$ - [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /index.php [L]
+</IfModule>
+# END WordPress
+--- minta
+/
+	200 php /index.php
+/?p=1
+	200 php /index.php ? p=1
+/2026/12/halo/
+	200 php /index.php
+/2026/12/halo/ | $REQUEST_URI | $PATH_INFO | $REDIRECT_URL | $REDIRECT_STATUS | $SCRIPT_NAME
+	200 php /index.php | REQUEST_URI=/2026/12/halo/ | PATH_INFO=(tidak ada) | REDIRECT_URL=/2026/12/halo/ | REDIRECT_STATUS=200 | SCRIPT_NAME=/index.php
+/cari/?s=a%20b&x=%26
+	200 php /index.php ? s=a%20b&x=%26
+/wp-login.php?x=1
+	200 php /wp-login.php ? x=1
+/wp-admin
+	301 -> /wp-admin/
+/wp-admin?a=1
+	301 -> /wp-admin/?a=1
+/wp-admin/
+	200 php /wp-admin/index.php
+/wp-admin/?page=x
+	200 php /wp-admin/index.php ? page=x
+/wp-content/a.css
+	200 berkas wp-content/a.css
+/wp-content/uploads
+	301 -> /wp-content/uploads/
+/wp-content/uploads/
+	403
+/wp-content/uploads/tidak-ada.jpg
+	200 php /index.php
+/tidak-ada.php
+	200 php /index.php
+/index.php
+	200 php /index.php
+/index.php/halo/
+	200 php /index.php + /halo/
+/2026/12/halo/ | Authorization: Basic YTpi | $HTTP_AUTHORIZATION | $REDIRECT_HTTP_AUTHORIZATION
+	200 php /index.php | HTTP_AUTHORIZATION=Basic YTpi | REDIRECT_HTTP_AUTHORIZATION=Basic YTpi
+POST /wp-login.php
+	200 php /wp-login.php
+POST /2026/halo
+	200 php /index.php
+HEAD /2026/halo
+	200
+//2026//halo
+	200 php /index.php
+/wp-content/../wp-login.php
+	200 php /wp-login.php
+/%77p-login.php
+	200 php /wp-login.php
+/caf%C3%A9/
+	200 php /index.php
+
+=== WordPress di subfolder
+index.php blog/index.php blog/a.css
+--- blog/.htaccess
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteBase /blog/
+RewriteRule ^index\.php$ - [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /blog/index.php [L]
+</IfModule>
+--- minta
+/blog
+	301 -> /blog/
+/blog/
+	200 php /blog/index.php
+/blog/2026/halo/
+	200 php /blog/index.php
+/blog/a.css
+	200 berkas blog/a.css
+/blog/tidak-ada.css
+	200 php /blog/index.php
+
+=== WordPress di subfolder, halaman depannya di akar
+index.php wp/index.php wp/wp-login.php
+--- .htaccess
+RewriteEngine on
+RewriteCond %{HTTP_HOST} ^(www.)?{h}$
+RewriteCond %{REQUEST_URI} !^/wp/
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ /wp/$1
+RewriteCond %{HTTP_HOST} ^(www.)?{h}$
+RewriteRule ^(/)?$ wp/index.php [L]
+--- minta
+/
+	200 php /wp/index.php
+/wp-login.php
+	200 php /wp/wp-login.php
+/halo/dunia
+	404
+
+=== Laravel
+index.php css/app.css storage/foto.jpg robots.txt
+--- .htaccess
+<IfModule mod_rewrite.c>
+    <IfModule mod_negotiation.c>
+        Options -MultiViews -Indexes
+    </IfModule>
+
+    RewriteEngine On
+
+    # Handle Authorization Header
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # Handle X-XSRF-Token Header
+    RewriteCond %{HTTP:x-xsrf-token} .
+    RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+
+    # Redirect Trailing Slashes If Not A Folder...
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_URI} (.+)/$
+    RewriteRule ^ %1 [L,R=301]
+
+    # Send Requests To Front Controller...
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ index.php [L]
+</IfModule>
+--- minta
+/
+	200 php /index.php
+/produk/1?a=1
+	200 php /index.php ? a=1
+/produk/?a=1
+	301 -> /produk?a=1
+/produk/a%20b/
+	301 -> /produk/a%20b
+/css/app.css
+	200 berkas css/app.css
+/css
+	301 -> /css/
+/css/
+	403
+/robots.txt
+	200 berkas robots.txt
+/index.php/produk
+	200 php /index.php + /produk
+/api/user | Authorization: Bearer abc | $HTTP_AUTHORIZATION
+	200 php /index.php | HTTP_AUTHORIZATION=Bearer abc
+/api/user | X-XSRF-Token: xyz | $HTTP_X_XSRF_TOKEN
+	200 php /index.php | HTTP_X_XSRF_TOKEN=xyz
+PUT /api/user
+	200 php /index.php
+DELETE /api/user/1
+	200 php /index.php
+
+=== CodeIgniter 3
+index.php aset/a.css application/config/database.php application/index.html system/core/CodeIgniter.php
+--- .htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php/$1 [L]
+--- application/.htaccess
+<IfModule authz_core_module>
+    Require all denied
+</IfModule>
+<IfModule !authz_core_module>
+    Deny from all
+</IfModule>
+--- system/.htaccess
+Deny from all
+--- minta
+/
+	200 php /index.php
+/produk/lihat/5?x=1
+	200 php /index.php + /produk/lihat/5 ? x=1
+/produk/lihat/5/
+	200 php /index.php + /produk/lihat/5/
+/index.php/produk/lihat/5
+	200 php /index.php + /produk/lihat/5
+/aset/a.css
+	200 berkas aset/a.css
+/aset/b.css
+	200 php /index.php + /aset/b.css
+/application
+	403
+/application/
+	403
+/application/config/database.php
+	403
+/application/tidak/ada
+	403
+/system/core/CodeIgniter.php
+	403
+
+=== CodeIgniter 3, bentuk panduan resminya
+index.php images/a.png robots.txt
+--- .htaccess
+RewriteEngine on
+RewriteCond $1 !^(index\.php|images|robots\.txt)
+RewriteRule ^(.*)$ /index.php/$1 [L]
+--- minta
+/
+	200 php /index.php + /
+/produk/1?b=2
+	200 php /index.php + /produk/1 ? b=2
+/images/a.png
+	200 berkas images/a.png
+/images/b.png
+	404
+/robots.txt
+	200 berkas robots.txt
+
+=== CodeIgniter 4
+index.php favicon.ico
+--- .htaccess
+# Disable directory browsing
+Options -Indexes
+<IfModule mod_rewrite.c>
+	Options +FollowSymlinks
+	RewriteEngine On
+
+	# Redirect Trailing Slashes...
+	RewriteCond %{REQUEST_FILENAME} !-d
+	RewriteCond %{REQUEST_URI} (.+)/$
+	RewriteRule ^ %1 [L,R=301]
+
+	# Rewrite "www.example.com -> example.com"
+	RewriteCond %{HTTPS} !=on
+	RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
+	RewriteRule ^ http://%1%{REQUEST_URI} [R=301,L]
+
+	RewriteCond %{REQUEST_FILENAME} !-f
+	RewriteCond %{REQUEST_FILENAME} !-d
+	RewriteRule ^([\s\S]*)$ index.php/$1 [L,NC,QSA]
+
+	# Ensure Authorization header is passed along
+	RewriteCond %{HTTP:Authorization} .
+	RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+</IfModule>
+
+<IfModule !mod_rewrite.c>
+	ErrorDocument 404 index.php
+</IfModule>
+
+# Disable server signature start
+ServerSignature Off
+# Disable server signature end
+--- minta
+/
+	200 php /index.php
+/produk/1?a=b
+	200 php /index.php + /produk/1 ? a=b
+/produk/1/?a=b
+	301 -> /produk/1?a=b
+/favicon.ico
+	200 berkas favicon.ico
+/produk/1?a=b | Host: www.{h}
+	301 -> /produk/1?a=b
+
+=== Symfony
+index.php bundles/a.css
+--- .htaccess
+DirectoryIndex index.php
+<IfModule mod_negotiation.c>
+    Options -MultiViews
+</IfModule>
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{REQUEST_URI}::$0 ^(/.+)/(.*)::\2$
+    RewriteRule .* - [E=BASE:%1]
+    RewriteCond %{HTTP:Authorization} .+
+    RewriteRule ^ - [E=HTTP_AUTHORIZATION:%0]
+    RewriteCond %{ENV:REDIRECT_STATUS} =""
+    RewriteRule ^index\.php(?:/(.*)|$) %{ENV:BASE}/$1 [R=301,L]
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ %{ENV:BASE}/index.php [L]
+</IfModule>
+<IfModule !mod_rewrite.c>
+    <IfModule mod_alias.c>
+        RedirectMatch 307 ^/$ /index.php/
+    </IfModule>
+</IfModule>
+--- minta
+/
+	200 php /index.php
+/produk/1?a=1
+	200 php /index.php ? a=1
+/index.php
+	301 -> /
+/index.php/produk/1?a=1
+	301 -> /produk/1?a=1
+/bundles/a.css
+	200 berkas bundles/a.css
+/bundles/
+	200 php /index.php
+/bundles
+	301 -> /bundles/
+/api | Authorization: Bearer abc | $HTTP_AUTHORIZATION
+	200 php /index.php | HTTP_AUTHORIZATION=Bearer abc
+
+=== Symfony di subfolder
+app/index.php app/a.css
+--- app/.htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_URI}::$0 ^(/.+)/(.*)::\2$
+RewriteRule .* - [E=BASE:%1]
+RewriteCond %{ENV:REDIRECT_STATUS} =""
+RewriteRule ^index\.php(?:/(.*)|$) %{ENV:BASE}/$1 [R=301,L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ %{ENV:BASE}/index.php [L]
+--- minta
+/app/
+	200 php /app/index.php
+/app/produk/1 | $REDIRECT_BASE | $BASE
+	200 php /app/index.php | REDIRECT_BASE=/app | BASE=/app
+/app/index.php/x
+	301 -> /app/x
+/app/a.css
+	200 berkas app/a.css
+
+=== Akar proyek diteruskan ke public
+public/index.php public/aset/a.css src/rahasia.php skema/a.sql composer.json
+--- .htaccess
+RewriteEngine On
+RewriteRule ^(.*)$ public/$1 [L]
+--- public/.htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [L]
+--- minta
+/
+	200 php /public/index.php
+/kasir?x=1
+	200 php /public/index.php ? x=1
+/aset/a.css
+	200 berkas public/aset/a.css
+/aset/tidak-ada.css
+	200 php /public/index.php
+/aset/
+	200 php /public/index.php
+/src/rahasia.php
+	200 php /public/index.php
+/skema/a.sql
+	200 php /public/index.php
+/composer.json
+	200 php /public/index.php
+/public/aset/a.css
+	200 berkas public/aset/a.css
+
+=== Akar proyek diteruskan ke public, Laravel di hosting bersama
+public/index.php public/css/a.css server.php artisan .env
+--- .htaccess
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^(.*)$ /public/$1
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(/)?$ public/index.php [L]
+</IfModule>
+--- public/.htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [L]
+--- minta
+/
+	200 php /public/index.php
+/produk/1
+	200 php /public/index.php
+/css/a.css
+	200 berkas public/css/a.css
+/artisan
+	200 berkas artisan
+
+=== Akar proyek diteruskan dengan pola menengok ke depan
+public/index.php public/a.css
+--- .htaccess
+RewriteEngine on
+RewriteRule ^(?!public/)(.*)$ public/$1 [L,NC]
+--- minta
+/
+	200 php /public/index.php
+/a.css
+	200 berkas public/a.css
+/index.php?x=1
+	200 php /public/index.php ? x=1
+/tidak/ada
+	404
+
+=== Paksa HTTPS di belakang proxy
+index.php a.css
+--- .htaccess
+RewriteEngine On
+RewriteCond %{HTTP:X-Forwarded-Proto} !https
+RewriteCond %{HTTPS} off
+RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+--- minta
+/a/b?x=1&y=%20
+	301 -> https://{h}/a/b?x=1&y=%20
+/a.css
+	301 -> https://{h}/a.css
+/
+	301 -> https://{h}/
+/a.css | X-Forwarded-Proto: https
+	200 berkas a.css
+/ | X-Forwarded-Proto: https
+	200 php /index.php
+
+=== Buang www
+index.php
+--- .htaccess
+RewriteEngine On
+RewriteCond %{HTTP_HOST} ^www\.(.*)$ [NC]
+RewriteRule ^(.*)$ http://%1/$1 [R=301,L]
+--- minta
+/a/b?x=1 | Host: www.{h}
+	301 -> /a/b?x=1
+/ | Host: WWW.{h}
+	301 -> /
+/index.php
+	200 php /index.php
+
+=== Tambah www
+index.php a.css
+--- .htaccess
+RewriteEngine On
+RewriteCond %{HTTP_HOST} !^www\. [NC]
+RewriteCond %{HTTP_HOST} !^$
+RewriteRule ^ http://www.%{HTTP_HOST}%{REQUEST_URI} [L,R=301,NE]
+--- minta
+/a.css?x=1
+	301 -> http://www.{h}/a.css?x=1
+/a.css | Host: www.{h}
+	200 berkas a.css
+
+=== Sembunyikan akhiran .php
+index.php tentang.php kontak/index.php produk/daftar.php
+--- .htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME}.php -f
+RewriteRule ^([^\.]+)$ $1.php [NC,L]
+--- minta
+/tentang?x=1
+	200 php /tentang.php ? x=1
+/tentang.php
+	200 php /tentang.php
+/produk/daftar
+	200 php /produk/daftar.php
+/kontak
+	301 -> /kontak/
+/kontak/
+	200 php /kontak/index.php
+/tidak-ada
+	404
+
+=== Sembunyikan akhiran .php, dan alihkan yang lama
+index.php tentang.php
+--- .htaccess
+RewriteEngine On
+RewriteCond %{THE_REQUEST} ^[A-Z]{3,}\s([^.]+)\.php [NC]
+RewriteRule ^ %1 [R=301,L]
+RewriteCond %{REQUEST_FILENAME}.php -f
+RewriteRule ^(.*?)/?$ $1.php [L]
+--- minta
+/tentang
+	200 php /tentang.php
+/tentang/
+	200 php /tentang.php
+/tentang.php
+	301 -> /tentang
+/tentang.php?a=1
+	301 -> /tentang?a=1
+
+=== Buang index.php dari alamat
+index.php blog/index.php
+--- .htaccess
+RewriteEngine On
+RewriteCond %{THE_REQUEST} ^[A-Z]{3,9}\ /.*index\.php\ HTTP/
+RewriteRule ^(([^/]+/)*)index\.php$ /$1 [R=301,L]
+--- minta
+/index.php
+	301 -> /
+/blog/index.php
+	301 -> /blog/
+/blog/
+	200 php /blog/index.php
+/index.php?a=1
+	200 php /index.php ? a=1
+
+=== MVC buatan sendiri
+index.php a.css
+--- .htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^(.*)$ index.php?url=$1 [QSA,L]
+--- minta
+/
+	200 php /index.php
+/produk/lihat/1?x=2
+	200 php /index.php ? url=produk/lihat/1&x=2
+/produk/a%20b
+	200 php /index.php ? url=produk/a%20b
+	apache 403  # spasi di query ditolak Apache sejak 2.4.56, kecuali ada tanda B
+/produk/a%26b=c
+	200 php /index.php ? url=produk/a&b=c
+/produk/a%3Fb=c
+	200 php /index.php ? url=produk/a?b=c
+/produk/100%25
+	200 php /index.php ? url=produk/100%
+/a.css
+	200 berkas a.css
+
+=== Alamat cantik
+index.php produk.php kategori.php halaman.php
+--- .htaccess
+RewriteEngine On
+RewriteRule ^produk/([0-9]+)/?$ produk.php?id=$1 [L]
+RewriteRule ^kategori/([^/]+)/([^/\.]+)/?$ kategori.php?nama=$1&hal=$2 [L,QSA]
+RewriteRule ^([a-z0-9-]+)\.html$ halaman.php?slug=$1 [NC]
+RewriteRule ^kosong$ halaman.php? [L]
+RewriteRule ^qsd$ halaman.php [QSD,L]
+RewriteRule ^qsd2$ halaman.php?b=1 [QSD,L]
+RewriteRule ^qsatanpa$ halaman.php [QSA,L]
+--- minta
+/produk/12
+	200 php /produk.php ? id=12
+/produk/12/?a=1
+	200 php /produk.php ? id=12
+/produk/abc
+	404
+/kategori/baju/2?urut=murah
+	200 php /kategori.php ? nama=baju&hal=2&urut=murah
+/Tentang-Kami.html
+	200 php /halaman.php ? slug=Tentang-Kami
+/kosong?a=1
+	200 php /halaman.php
+/qsd?a=1
+	200 php /halaman.php
+/qsd2?a=1
+	200 php /halaman.php ? b=1
+/qsatanpa?a=1
+	200 php /halaman.php ? a=1
+
+=== Balik ke alamat cantik dari query
+artikel.php
+--- .htaccess
+RewriteEngine On
+RewriteCond %{QUERY_STRING} ^id=([0-9]+)$
+RewriteRule ^artikel\.php$ /artikel/%1? [R=301,L]
+RewriteCond %{QUERY_STRING} (?:^|&)hal=(\d+)(?:&|$)
+RewriteRule ^artikel\.php$ /hal/%1 [R,L]
+--- minta
+/artikel.php?id=5
+	301 -> /artikel/5
+/artikel.php?a=1&hal=7
+	302 -> /hal/7?a=1&hal=7
+/artikel.php?id=x
+	200 php /artikel.php ? id=x
+/artikel.php
+	200 php /artikel.php
+
+=== Tolak, hilang, dan status lain
+index.php data.sql a.txt
+--- .htaccess
+RewriteEngine On
+RewriteRule \.(bak|sql|inc)$ - [F]
+RewriteRule ^lama$ - [G]
+RewriteRule ^hilang$ - [R=404,L]
+RewriteRule ^rusak$ /tidak/dipakai [R=503]
+RewriteRule ^sementara$ /a.txt [R=307,L]
+RewriteRule ^lihat$ /a.txt [R=seeother,L]
+RewriteRule ^tetap$ /a.txt [R=permanent,L]
+--- minta
+/data.sql
+	403
+/tidak-ada.bak
+	403
+/lama
+	410
+/hilang
+	404
+/rusak
+	503
+/sementara?x=1
+	307 -> /a.txt?x=1
+/lihat
+	303 -> /a.txt
+/tetap
+	301 -> /a.txt
+/a.txt
+	200 berkas a.txt
+
+=== Tolak menurut peramban dan rujukan
+index.php foto.jpg a.css
+--- .htaccess
+RewriteEngine On
+RewriteCond %{HTTP_USER_AGENT} (jahat|penyedot) [NC,OR]
+RewriteCond %{HTTP_USER_AGENT} ^$ [OR]
+RewriteCond %{REQUEST_METHOD} ^(TRACE|TRACK|OPTIONS)$
+RewriteRule .* - [F,L]
+RewriteCond %{HTTP_REFERER} !^$
+RewriteCond %{HTTP_REFERER} !^http(s)?://(www\.)?{h} [NC]
+RewriteRule \.(jpg|jpeg|png|gif)$ - [NC,F,L]
+--- minta
+/a.css | User-Agent: Mozilla
+	200 berkas a.css
+/a.css
+	403
+/a.css | User-Agent: SiPenyedot/1.0
+	403
+OPTIONS / | User-Agent: Mozilla
+	403
+/foto.jpg | User-Agent: Mozilla
+	200 berkas foto.jpg
+/foto.jpg | User-Agent: Mozilla | Referer: https://www.{h}/halo
+	200 berkas foto.jpg
+/foto.jpg | User-Agent: Mozilla | Referer: https://lain.test/
+	403
+
+=== Pengaman WordPress
+index.php xmlrpc.php wp-config.php wp-includes/x.php wp-includes/js/a.js wp-admin/includes/a.php wp-includes/js/tinymce/langs/id.php readme.html
+--- .htaccess
+<Files xmlrpc.php>
+order deny,allow
+deny from all
+</Files>
+<FilesMatch "^(wp-config\.php|php\.ini|readme\.html|\.[hH][tT][aApP].*)$">
+Require all denied
+</FilesMatch>
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteBase /
+RewriteRule ^wp-admin/includes/ - [F,L]
+RewriteRule !^wp-includes/ - [S=3]
+RewriteRule ^wp-includes/[^/]+\.php$ - [F,L]
+RewriteRule ^wp-includes/js/tinymce/langs/.+\.php - [F,L]
+RewriteRule ^wp-includes/theme-compat/ - [F,L]
+RewriteCond %{QUERY_STRING} (author=\d+) [NC]
+RewriteRule .* - [F]
+</IfModule>
+--- minta
+/xmlrpc.php
+	403
+POST /xmlrpc.php
+	403
+/wp-config.php
+	403
+/readme.html
+	403
+/wp-admin/includes/a.php
+	403
+/wp-includes/x.php
+	403
+/wp-includes/js/a.js
+	200 berkas wp-includes/js/a.js
+/wp-includes/js/tinymce/langs/id.php
+	403
+/wp-includes/theme-compat/y
+	403
+/?author=1
+	403
+/
+	200 php /index.php
+
+=== Joomla
+index.php images/a.png administrator/index.php
+--- .htaccess
+<IfModule autoindex>
+  IndexIgnore *
+</IfModule>
+Options +FollowSymlinks
+Options -Indexes
+RewriteEngine On
+RewriteCond %{QUERY_STRING} base64_encode[^(]*\([^)]*\) [OR]
+RewriteCond %{QUERY_STRING} (<|%3C)([^s]*s)+cript.*(>|%3E) [NC,OR]
+RewriteCond %{QUERY_STRING} GLOBALS(=|\[|\%[0-9A-Z]{0,2}) [OR]
+RewriteCond %{QUERY_STRING} _REQUEST(=|\[|\%[0-9A-Z]{0,2})
+RewriteRule .* index.php [F]
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteCond %{REQUEST_URI} !^/index\.php
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule .* index.php [L]
+--- minta
+/
+	200 php /index.php
+/berita/1-halo?start=5
+	200 php /index.php ? start=5
+/administrator
+	301 -> /administrator/
+/administrator/
+	200 php /administrator/index.php
+/images/a.png
+	200 berkas images/a.png
+/?x=%3Cscript%3E
+	403
+/?GLOBALS[a]=1
+	403
+/?x=base64_encode(a)
+	403
+/index.php/berita
+	200 php /index.php + /berita
+
+=== Drupal
+index.php core/install.php core/a.module core/a.js sites/a.twig composer.json update.php
+--- .htaccess
+<FilesMatch "\.(engine|inc|install|make|module|profile|po|sh|.*sql|theme|twig|tpl(\.php)?|xtmpl|yml)(~|\.sw[op]|\.bak|\.orig|\.save)?$|^(\.(?!well-known).*|Entries.*|Repository|Root|Tag|Template|composer\.(json|lock)|web\.config|yarn\.lock|package\.json)$|^#.*#$|\.php(~|\.sw[op]|\.bak|\.orig|\.save)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+  </IfModule>
+</FilesMatch>
+Options -Indexes
+DirectoryIndex index.php index.html index.htm
+AddType image/svg+xml svg svgz
+AddEncoding gzip svgz
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresDefault A1209600
+  <FilesMatch \.php$>
+    ExpiresActive Off
+  </FilesMatch>
+</IfModule>
+<IfModule mod_rewrite.c>
+  RewriteEngine on
+  RewriteRule ^ - [E=protossl]
+  RewriteCond %{HTTPS} on
+  RewriteRule ^ - [E=protossl:s]
+  RewriteRule "/\.|^\.(?!well-known/)" - [F]
+  RewriteCond %{REQUEST_URI} ^(.*)?/(install\.php) [OR]
+  RewriteCond %{REQUEST_URI} ^(.*)?/(rebuild\.php)
+  RewriteCond %{REQUEST_URI} !core
+  RewriteRule ^ %1/core/%2 [L,QSA,R=301]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteCond %{REQUEST_URI} !=/favicon.ico
+  RewriteRule ^ index.php [L]
+  RewriteCond %{REQUEST_URI} !/core/[^/]*\.php$
+  RewriteCond %{REQUEST_URI} !/core/modules/system/tests/https?\.php
+  RewriteRule "^(.+/.*|autoload)\.php($|/)" - [F]
+</IfModule>
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options nosniff
+  RequestHeader unset Proxy early
+</IfModule>
+--- minta
+/ | <X-Content-Type-Options | <Cache-Control
+	200 php /index.php | X-Content-Type-Options: nosniff | Cache-Control: 
+/node/1?a=1 | <X-Content-Type-Options
+	200 php /index.php ? a=1 | X-Content-Type-Options: nosniff
+/install.php
+	301 -> /core/install.php
+/core/install.php
+	200 php /core/install.php
+/core/a.module
+	403
+/core/a.js | <Cache-Control
+	200 berkas core/a.js | Cache-Control: max-age=1209600
+/sites/a.twig
+	403
+/sites/b.php
+	200 php /index.php
+/composer.json
+	403
+/favicon.ico | <X-Content-Type-Options
+	404 | X-Content-Type-Options: nosniff
+/.git/config
+	404
+	apache 403  # berkas berawalan titik selalu 404
+/.well-known/acme
+	200 php /index.php
+
+=== OpenCart
+index.php image/a.png config.ini robots.txt lain.txt catalog/a.twig
+--- .htaccess
+Options +SymLinksIfOwnerMatch
+Options -Indexes
+<FilesMatch "(?i)((\.tpl|.twig|\.ini|\.log|(?<!robots)\.txt))">
+ Require all denied
+</FilesMatch>
+RewriteEngine On
+RewriteBase /
+RewriteRule ^sitemap.xml$ index.php?route=extension/feed/google_sitemap [L]
+RewriteRule ^googlebase.xml$ index.php?route=extension/feed/google_base [L]
+RewriteRule ^system/storage/(.*) index.php?route=error/not_found [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_URI} !.*\.(ico|gif|jpg|jpeg|png|js|css)
+RewriteRule ^([^?]*) index.php?_route_=$1 [L,QSA]
+--- minta
+/
+	200 php /index.php
+/laptop/asus?sort=harga
+	200 php /index.php ? _route_=laptop/asus&sort=harga
+/sitemap.xml
+	200 php /index.php ? route=extension/feed/google_sitemap
+/system/storage/x
+	200 php /index.php ? route=error/not_found
+/image/a.png
+	200 berkas image/a.png
+/image/b.png
+	404
+/config.ini
+	403
+/robots.txt
+	200 berkas robots.txt
+/lain.txt
+	403
+/catalog/a.twig
+	403
+
+=== Moodle dan aplikasi yang memakai PATH_INFO
+index.php pluginfile.php theme/styles.php
+--- minta
+/pluginfile.php/12/a%20b.pdf?x=1 | $PATH_INFO
+	200 php /pluginfile.php + /12/a b.pdf ? x=1 | PATH_INFO=/12/a b.pdf
+/theme/styles.php/boost/1/all
+	200 php /theme/styles.php + /boost/1/all
+
+=== Berkas dengan aturan yang saling menimpa
+index.php admin/index.php admin/a.css admin/dalam/b.css bebas/c.css bebas/dalam/d.css
+--- .htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ /index.php [L]
+--- admin/.htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [L]
+--- bebas/.htaccess
+RewriteEngine Off
+--- minta
+/tidak/ada
+	200 php /index.php
+/admin
+	301 -> /admin/
+/admin/
+	200 php /admin/index.php
+/admin/x/y
+	200 php /admin/index.php
+/admin/dalam/b.css
+	200 berkas admin/dalam/b.css
+/admin/dalam/
+	403
+/admin/dalam/x
+	200 php /admin/index.php
+/bebas/c.css
+	200 berkas bebas/c.css
+/bebas/x.css
+	404
+/bebas/dalam/x.css
+	404
+/bebas/
+	403
+
+=== Folder anak tanpa RewriteEngine
+index.php a/x.php b/x.php
+--- .htaccess
+RewriteEngine On
+RewriteRule ^a/hai$ /index.php?dari=akar [L]
+--- a/.htaccess
+RewriteRule ^hai$ x.php?dari=anak [L]
+--- b/.htaccess
+Options -Indexes
+--- minta
+/a/hai
+	200 php /a/x.php ? dari=anak
+/b/hai
+	404
+
+=== RewriteOptions Inherit
+index.php a/x.php b/x.php
+--- .htaccess
+RewriteEngine On
+RewriteRule ^hai$ /index.php?dari=akar [L]
+RewriteRule dua$ /index.php?dua=akar [L]
+--- a/.htaccess
+RewriteEngine On
+RewriteOptions Inherit
+RewriteRule ^hai$ x.php?dari=anak [L]
+--- b/.htaccess
+RewriteEngine On
+RewriteOptions InheritBefore
+RewriteRule ^hai$ x.php?dari=anak [L]
+RewriteRule dua$ x.php?dua=anak [L]
+--- minta
+/a/hai
+	200 php /a/x.php ? dari=anak
+/a/dua
+	200 php /index.php ? dua=akar
+/b/hai
+	200 php /index.php ? dari=akar
+/b/dua
+	200 php /index.php ? dua=akar
+
+=== Lompat, rantai, dan ulang
+index.php x.php
+--- .htaccess
+RewriteEngine On
+RewriteRule ^s/ - [S=1]
+RewriteRule ^(.*)$ - [E=LEWAT:tidak]
+RewriteRule ^s/(.*)$ x.php?s=$1 [L]
+RewriteRule ^c/(.*)$ d/$1 [C]
+RewriteRule ^d/(.*)$ x.php?rantai=$1 [L]
+RewriteRule ^d/ - [F]
+RewriteRule ^e/ - [C]
+RewriteRule ^tidak - [C]
+RewriteRule ^ - [F]
+RewriteRule ^e/(.*)$ x.php?e=$1 [L]
+RewriteRule ^(n/.*)_(.*)$ $1-$2 [N]
+RewriteRule ^n/(.*)$ x.php?n=$1 [L]
+--- minta
+/s/1 | $REDIRECT_LEWAT
+	200 php /x.php ? s=1 | REDIRECT_LEWAT=(tidak ada)
+/c/2 | $REDIRECT_LEWAT
+	200 php /x.php ? rantai=2/2 | REDIRECT_LEWAT=tidak
+/d/3
+	403
+/e/4
+	200 php /x.php ? e=4
+/n/a_b_c_d
+	500
+/n/abc
+	200 php /x.php ? n=abc
+
+=== Tanpa tanda L
+index.php a.php b.php
+--- .htaccess
+RewriteEngine On
+RewriteRule ^satu$ dua
+RewriteRule ^dua$ a.php
+RewriteRule ^a\.php$ b.php
+RewriteRule ^garis$ /miring
+RewriteRule ^miring$ a.php
+RewriteRule ^/miring$ b.php
+RewriteRule ^luar$ http://lain.test/x
+RewriteRule ^luar b.php
+--- minta
+/satu
+	200 php /b.php
+/dua
+	200 php /b.php
+/garis
+	200 php /b.php
+/luar
+	302 -> http://lain.test/x
+
+=== R tanpa L
+index.php
+--- .htaccess
+RewriteEngine On
+RewriteBase /
+RewriteRule ^lama$ /baru [R=301]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^lain$ /index.php [L]
+--- minta
+/lama
+	301 -> /baru
+/lain
+	200 php /index.php
+
+=== RewriteBase dan alamat relatif
+sub/index.php sub/x.php sub/dalam/y.php
+--- sub/.htaccess
+RewriteEngine On
+RewriteBase /sub/
+RewriteRule ^pindah$ x.php [R,L]
+RewriteRule ^pindah2$ x.php?b=2 [R=301,L]
+RewriteRule ^dalam/z$ dalam/y.php [L]
+RewriteRule ^luar$ /lain/z [R,L]
+--- minta
+/sub/pindah?a=1
+	302 -> /sub/x.php?a=1
+/sub/pindah2?a=1
+	301 -> /sub/x.php?b=2
+/sub/dalam/z
+	200 php /sub/dalam/y.php
+/sub/luar
+	302 -> /lain/z
+
+=== RewriteBase ke tempat lain
+nyata/x.php semu/tanda.txt
+--- nyata/.htaccess
+RewriteEngine On
+RewriteBase /semu
+RewriteRule ^t$ tanda.txt [L]
+RewriteRule ^r$ tanda.txt [L,R]
+--- minta
+/nyata/t
+	200 berkas semu/tanda.txt
+/nyata/r
+	302 -> /semu/tanda.txt
+
+=== Berputar tanpa akhir
+index.php
+--- .htaccess
+RewriteEngine On
+RewriteRule ^(.*)$ x/$1 [L]
+--- minta
+/a
+	500
+
+=== END
+index.php a/x.php
+--- .htaccess
+RewriteEngine On
+RewriteRule ^(.*)$ a/$1 [END]
+--- minta
+/x.php
+	200 php /a/x.php
+/y.php
+	404
+
+=== Tanda NE, NC, T, dan CO
+index.php a.data
+--- .htaccess
+RewriteEngine On
+RewriteRule ^jangkar$ /hal#bagian [R,NE,L]
+RewriteRule ^jangkar2$ /hal#bagian [R,L]
+RewriteRule ^persen$ /a\%20b [R,NE,L]
+RewriteRule ^spasi$ "/a b" [R,L]
+RewriteRule ^HURUF$ /index.php?h=1 [NC,L]
+RewriteRule \.data$ - [T=text/x-uji]
+RewriteRule ^kuki$ /index.php [CO=nama:isi:{h},L]
+RewriteRule ^kuki2$ /a.data [CO=nama:isi:{h}:0:/jalur:secure:httponly,R,L]
+--- minta
+/jangkar
+	302 -> /hal#bagian
+/jangkar2
+	302 -> /hal%23bagian
+/persen
+	302 -> /a%20b
+/spasi
+	302 -> /a%20b
+/huruf
+	200 php /index.php ? h=1
+/Huruf
+	200 php /index.php ? h=1
+/a.data | <Content-Type
+	200 berkas a.data | Content-Type: text/x-uji
+/kuki | <Set-Cookie
+	200 php /index.php | Set-Cookie: nama=isi; path=/; domain={h}
+/kuki2 | <Set-Cookie
+	302 -> /a.data | Set-Cookie: nama=isi; path=/jalur; domain={h}; secure; HttpOnly
+
+=== Syarat pembanding
+index.php ada.txt kosong/x
+--- .htaccess
+RewriteEngine On
+RewriteCond %{QUERY_STRING} =sama
+RewriteRule ^ - [E=H1:ya]
+RewriteCond %{QUERY_STRING} =SAMA [NC]
+RewriteRule ^ - [E=H2:ya]
+RewriteCond %{QUERY_STRING} <m
+RewriteRule ^ - [E=H3:ya]
+RewriteCond %{QUERY_STRING} >=100
+RewriteRule ^ - [E=H4:ya]
+RewriteCond %{QUERY_STRING} -gt5
+RewriteRule ^ - [E=H5:ya]
+RewriteCond %{QUERY_STRING} !-ne7
+RewriteRule ^ - [E=H6:ya]
+RewriteCond %{DOCUMENT_ROOT}/ada.txt -f
+RewriteCond %{DOCUMENT_ROOT}/ada.txt -s
+RewriteCond %{DOCUMENT_ROOT}/kosong -d
+RewriteCond %{DOCUMENT_ROOT}/tidak !-f
+RewriteCond %{DOCUMENT_ROOT}/ada.txt !-l
+RewriteCond /ada.txt -U
+RewriteCond %{DOCUMENT_ROOT}/ada.txt -F
+RewriteRule ^ - [E=H7:ya]
+RewriteCond %{QUERY_STRING} !^sama$
+RewriteRule ^ - [E=H8:%1ya]
+RewriteCond %{QUERY_STRING} ^(.)(.)
+RewriteCond %{HTTP_HOST} ^(k)
+RewriteRule ^(.)(.)? - [E=H9:%0%1%2$0$1$2]
+RewriteRule ^uji$ index.php
+--- minta
+/uji?sama | $REDIRECT_H1 | $REDIRECT_H2 | $REDIRECT_H3 | $REDIRECT_H4 | $REDIRECT_H5 | $REDIRECT_H6 | $REDIRECT_H7 | $REDIRECT_H8 | $REDIRECT_H9
+	200 php /index.php ? sama | REDIRECT_H1=ya | REDIRECT_H2=ya | REDIRECT_H3=(tidak ada) | REDIRECT_H4=ya | REDIRECT_H5=(tidak ada) | REDIRECT_H6=(tidak ada) | REDIRECT_H7=ya | REDIRECT_H8=(tidak ada) | REDIRECT_H9=kkujuj
+/uji?a | $REDIRECT_H1 | $REDIRECT_H2 | $REDIRECT_H3 | $REDIRECT_H4 | $REDIRECT_H5 | $REDIRECT_H6 | $REDIRECT_H7 | $REDIRECT_H8 | $REDIRECT_H9
+	200 php /index.php ? a | REDIRECT_H1=(tidak ada) | REDIRECT_H2=(tidak ada) | REDIRECT_H3=ya | REDIRECT_H4=(tidak ada) | REDIRECT_H5=(tidak ada) | REDIRECT_H6=(tidak ada) | REDIRECT_H7=ya | REDIRECT_H8=ya | REDIRECT_H9=(tidak ada)
+/uji?z | $REDIRECT_H3 | $REDIRECT_H4 | $REDIRECT_H5
+	200 php /index.php ? z | REDIRECT_H3=(tidak ada) | REDIRECT_H4=(tidak ada) | REDIRECT_H5=(tidak ada)
+/uji?7 | $REDIRECT_H3 | $REDIRECT_H4 | $REDIRECT_H5 | $REDIRECT_H6
+	200 php /index.php ? 7 | REDIRECT_H3=ya | REDIRECT_H4=(tidak ada) | REDIRECT_H5=ya | REDIRECT_H6=ya
+/uji?200 | $REDIRECT_H3 | $REDIRECT_H4 | $REDIRECT_H5 | $REDIRECT_H6
+	200 php /index.php ? 200 | REDIRECT_H3=(tidak ada) | REDIRECT_H4=ya | REDIRECT_H5=ya | REDIRECT_H6=(tidak ada)
+
+=== Rangkaian OR yang menggantung di ujung
+index.php
+--- .htaccess
+RewriteEngine On
+RewriteCond %{QUERY_STRING} ^a$ [OR]
+RewriteCond %{QUERY_STRING} ^b$ [OR]
+RewriteRule ^uji$ /index.php?kena=1 [L]
+RewriteCond %{QUERY_STRING} ^a$ [OR]
+RewriteCond %{QUERY_STRING} ^b$
+RewriteCond %{QUERY_STRING} !^b$
+RewriteRule ^uji2$ /index.php?kena=1 [L]
+--- minta
+/uji?a
+	200 php /index.php ? kena=1
+/uji?c
+	200 php /index.php ? kena=1
+/uji2?a
+	200 php /index.php ? kena=1
+/uji2?b
+	404
+/uji2?c
+	404
+
+=== Variabel
+index.php
+--- .htaccess
+RewriteEngine On
+RewriteRule ^uji - [E=A:%{REQUEST_URI},E=B:%{REQUEST_METHOD},E=C:%{SERVER_NAME},E=D:%{HTTPS},E=E:%{REQUEST_SCHEME},E=F:%{SERVER_PROTOCOL}]
+RewriteRule ^uji - [E=G:%{REMOTE_ADDR},E=H:%{HTTP_HOST},E=I:%{HTTP:X-Uji},E=J:%{THE_REQUEST},E=K:%{PATH_INFO},E=L:%{TIDAK_ADA}]
+RewriteRule ^uji - [E=M:%{REQUEST_FILENAME},E=N:%{DOCUMENT_ROOT},E=O:%{IS_SUBREQ},E=P:%{QUERY_STRING},E=Q:%{HTTP_COOKIE},E=R:%{ENV:A}]
+RewriteRule ^uji index.php [L]
+--- minta
+/uji/a/b?x=1 | X-Uji: satu | Cookie: a=1; b=2 | $REDIRECT_A | $REDIRECT_B | $REDIRECT_C | $REDIRECT_D | $REDIRECT_E | $REDIRECT_F
+	200 php /index.php ? x=1 | REDIRECT_A=/uji/a/b | REDIRECT_B=GET | REDIRECT_C={h} | REDIRECT_D=off | REDIRECT_E=http | REDIRECT_F=HTTP/1.1
+/uji/a/b?x=1 | X-Uji: satu | Cookie: a=1; b=2 | $REDIRECT_G | $REDIRECT_H | $REDIRECT_I | $REDIRECT_J | $REDIRECT_K | $REDIRECT_L
+	200 php /index.php ? x=1 | REDIRECT_G=127.0.0.1 | REDIRECT_H={h} | REDIRECT_I=satu | REDIRECT_J=GET /uji/a/b?x=1 HTTP/1.1 | REDIRECT_K=/a/b | REDIRECT_L=
+/uji/a/b?x=1 | X-Uji: satu | Cookie: a=1; b=2 | $REDIRECT_M | $REDIRECT_N | $REDIRECT_O | $REDIRECT_P | $REDIRECT_Q | $REDIRECT_R
+	200 php /index.php ? x=1 | REDIRECT_M={web}/uji | REDIRECT_N={web} | REDIRECT_O=false | REDIRECT_P=x=1 | REDIRECT_Q=a=1; b=2 | REDIRECT_R=/uji/a/b
+
+=== Pengalihan biasa
+baru.php a/b.txt
+--- .htaccess
+Redirect 301 /lama /baru.php
+Redirect /toko http://toko.test/depan
+RedirectPermanent /tetap /baru.php
+RedirectTemp /sementara /baru.php
+Redirect seeother /lihat /baru.php
+Redirect gone /mati
+Redirect 403 /rahasia
+RedirectMatch 301 ^/blog/(\d+)/(.*)$ /arsip/$2-$1
+RedirectMatch \.gif$ http://gambar.test$0
+RedirectMatch 404 /\.git
+RedirectMatch gone ^/tua$
+Redirect 301 /query /baru.php?a=1
+Redirect 301 /folder/ /baru/
+--- minta
+/lama
+	301 -> /baru.php
+/lama?x=1
+	301 -> /baru.php?x=1
+/lama/x/y?z=1
+	301 -> /baru.php/x/y?z=1
+/lamaran
+	404
+/toko
+	302 -> http://toko.test/depan
+/toko/baju%20anak?a=1
+	302 -> http://toko.test/depan/baju%20anak?a=1
+/tetap
+	301 -> /baru.php
+/sementara
+	302 -> /baru.php
+/lihat
+	303 -> /baru.php
+/mati
+	410
+/mati/x
+	410
+/rahasia
+	403
+/blog/12/halo?a=1
+	301 -> /arsip/halo-12?a=1
+/a/b.gif
+	302 -> http://gambar.test.gif
+/tua
+	410
+/tua/x
+	404
+/query?b=2
+	301 -> /baru.php?a=1
+/folder/a
+	301 -> /baru/a
+/folder
+	404
+
+=== Pengalihan bersama RewriteRule
+index.php baru.php
+--- .htaccess
+Redirect 301 /lama /baru.php
+RewriteEngine On
+RewriteRule ^utama$ /lama [L]
+RewriteRule ^dulu$ /dari-rewrite [R,L]
+Redirect 301 /dulu /dari-redirect
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^(.*)$ index.php?url=$1 [QSA,L]
+--- minta
+/lama
+	301 -> /baru.php
+	apache 301 -> /baru.php?url=lama  # query dari RewriteRule tidak ikut ke alamat pengalihan
+/lama?x=1
+	301 -> /baru.php?x=1
+	apache 301 -> /baru.php?url=lama&x=1  # query dari RewriteRule tidak ikut ke alamat pengalihan
+/utama
+	301 -> /baru.php
+	apache 301 -> /baru.php?url=lama  # query dari RewriteRule tidak ikut ke alamat pengalihan
+/dulu
+	302 -> /dari-rewrite
+/lain
+	200 php /index.php ? url=lain
+
+=== Halaman galat
+index.php 404.html galat.php rahasia.txt jawab404.php
+--- .htaccess
+ErrorDocument 404 /404.html
+ErrorDocument 403 /galat.php?kode=403
+ErrorDocument 410 "pesan dari htaccess"
+Redirect gone /hilang
+<Files rahasia.txt>
+Require all denied
+</Files>
+--- minta
+/tidak/ada
+	404 berkas 404.html
+/rahasia.txt
+	403 php /galat.php ? kode=403
+/rahasia.txt?a=1 | $REDIRECT_STATUS | $REDIRECT_URL | $REDIRECT_QUERY_STRING | $REQUEST_URI | $REQUEST_METHOD
+	403 php /galat.php ? kode=403 | REDIRECT_STATUS=403 | REDIRECT_URL=/rahasia.txt | REDIRECT_QUERY_STRING=a=1 | REQUEST_URI=/rahasia.txt?a=1 | REQUEST_METHOD=GET
+POST /rahasia.txt | $REQUEST_METHOD
+	403 php /galat.php ? kode=403 | REQUEST_METHOD=GET
+/hilang
+	410 pesan dari htaccess
+/jawab404.php
+	404 php /jawab404.php
+/404.html
+	200 berkas 404.html
+
+=== Halaman galat yang ke mana-mana
+index.php anak/x.txt
+--- .htaccess
+ErrorDocument 404 http://lain.test/404
+ErrorDocument 403 /tidak-ada-juga
+Redirect 403 /tolak
+--- anak/.htaccess
+ErrorDocument 404 /index.php
+--- minta
+/tidak/ada
+	302 -> http://lain.test/404
+/tolak
+	403
+/anak/tidak-ada | $REDIRECT_STATUS
+	404 php /index.php | REDIRECT_STATUS=404
+
+=== Halaman galat lewat RewriteRule
+index.php wp/a.css
+--- .htaccess
+ErrorDocument 404 /galat/404
+RewriteEngine On
+RewriteCond %{REQUEST_URI} ^/galat/
+RewriteRule ^galat/(\d+)$ /index.php?galat=$1 [L]
+--- minta
+/tidak/ada | $REDIRECT_STATUS | $REDIRECT_URL | $REDIRECT_REDIRECT_STATUS
+	404 php /index.php ? galat=404 | REDIRECT_STATUS=404 | REDIRECT_URL=/galat/404 | REDIRECT_REDIRECT_STATUS=404
+
+=== Halaman depan folder
+beranda.php index.html sub/index.html sub2/lain.php kosong/a.txt
+--- .htaccess
+DirectoryIndex beranda.php index.html
+--- sub2/.htaccess
+DirectoryIndex tidak-ada.php lain.php
+--- kosong/.htaccess
+DirectoryIndex /beranda.php
+--- minta
+/
+	200 php /beranda.php
+/?a=1
+	200 php /beranda.php ? a=1
+/sub/
+	200 berkas sub/index.html
+/sub
+	301 -> /sub/
+/sub2/
+	200 php /sub2/lain.php
+/kosong/
+	200 php /beranda.php
+
+=== Halaman depan tanpa isi
+a/x.txt b/x.txt
+--- .htaccess
+DirectoryIndex disabled
+--- a/index.html
+isi a/index.html
+--- minta
+/a/
+	403
+/b/
+	403
+
+=== FallbackResource
+index.php a.css ada/b.txt
+--- .htaccess
+FallbackResource /index.php
+--- minta
+/
+	200 php /index.php
+/produk/1?a=1 | $PATH_INFO | $REQUEST_URI
+	200 php /index.php ? a=1 | PATH_INFO=(tidak ada) | REQUEST_URI=/produk/1?a=1
+/a.css
+	200 berkas a.css
+/ada/
+	200 php /index.php
+/ada/x
+	200 php /index.php
+
+=== FallbackResource di subfolder
+index.php app/index.php app/bebas/a.txt
+--- app/.htaccess
+FallbackResource /app/index.php
+--- app/bebas/.htaccess
+FallbackResource disabled
+--- minta
+/app/x/y
+	200 php /app/index.php
+/app/bebas/z
+	404
+
+=== DirectorySlash Off
+folder/index.html
+--- .htaccess
+DirectorySlash Off
+--- minta
+/folder
+	403
+/folder/
+	200 berkas folder/index.html
+
+=== Akses gaya lama
+a/x.txt b/x.txt c/x.txt d/x.txt e/x.txt f/x.txt g/x.txt h/x.txt
+--- a/.htaccess
+Order allow,deny
+Deny from all
+--- b/.htaccess
+Order deny,allow
+Deny from all
+Allow from 127.0.0.1
+--- c/.htaccess
+Order allow,deny
+Allow from all
+Deny from 127
+--- d/.htaccess
+Order deny,allow
+Deny from 127.0.0.0/8
+--- e/.htaccess
+Order allow,deny
+Allow from 10.0.0.0/255.0.0.0 198.51.100
+--- f/.htaccess
+Allow from 10.1.2.3
+--- g/.htaccess
+Order allow,deny
+--- h/.htaccess
+Deny from all
+Allow from all
+--- minta
+/a/x.txt
+	403
+/b/x.txt
+	200 berkas b/x.txt
+/c/x.txt
+	403
+/d/x.txt
+	403
+/e/x.txt
+	403
+/f/x.txt
+	200 berkas f/x.txt
+/g/x.txt
+	403
+/h/x.txt
+	200 berkas h/x.txt
+
+=== Akses menurut variabel
+index.php a.txt
+--- .htaccess
+SetEnvIfNoCase User-Agent "jahat|penyedot" bot_nakal
+SetEnvIf Referer "^http://spam" bot_nakal=ya
+BrowserMatch "^Uji/([0-9]+)" versi=$1 uji
+BrowserMatchNoCase "^uji/9" !uji
+SetEnvIf Request_URI "\.txt$" teks
+SetEnvIf Request_Method "POST" kirim
+SetEnvIf Remote_Addr "^127\." rumah
+SetEnvIf X-Kosong "^$" tanpa
+SetEnvIf rumah 1 berantai
+Order Allow,Deny
+Allow from all
+Deny from env=bot_nakal
+--- minta
+/a.txt
+	200 berkas a.txt
+/a.txt | User-Agent: BotJahat
+	403
+/a.txt | Referer: http://spam.test/
+	403
+/index.php | User-Agent: Uji/12 | $versi | $uji | $teks | $kirim | $rumah | $tanpa | $berantai
+	200 php /index.php | versi=12 | uji=1 | teks=(tidak ada) | kirim=(tidak ada) | rumah=1 | tanpa=1 | berantai=1
+/index.php | User-Agent: Uji/9 | $versi | $uji
+	200 php /index.php | versi=9 | uji=(tidak ada)
+POST /index.php | $kirim
+	200 php /index.php | kirim=1
+
+=== Akses gaya baru
+a/x.txt b/x.txt c/x.txt d/x.txt e/x.txt f/x.txt g/x.txt h/x.txt i/x.txt j/x.txt k/x.txt
+--- a/.htaccess
+Require all denied
+--- b/.htaccess
+Require ip 127.0.0.1
+--- c/.htaccess
+Require ip 10.0.0.0/8 198.51
+--- d/.htaccess
+<RequireAll>
+Require all granted
+Require not ip 127.0.0.1
+</RequireAll>
+--- e/.htaccess
+<RequireAll>
+Require all granted
+Require not ip 10.0.0.1
+</RequireAll>
+--- f/.htaccess
+Require ip 10.0.0.1
+Require local
+--- g/.htaccess
+<RequireAll>
+Require ip 127
+<RequireAny>
+Require ip 10.0.0.1
+Require env TIDAK_ADA
+</RequireAny>
+</RequireAll>
+--- h/.htaccess
+<RequireAll>
+Require all granted
+<RequireNone>
+Require ip 10.0.0.1
+Require method POST
+</RequireNone>
+</RequireAll>
+--- i/.htaccess
+Require method GET
+--- j/.htaccess
+SetEnvIf X-Kunci "^buka$" boleh
+Require env boleh
+--- k/.htaccess
+Require not ip 10.0.0.1
+--- minta
+/a/x.txt
+	403
+/b/x.txt
+	200 berkas b/x.txt
+/c/x.txt
+	403
+/d/x.txt
+	403
+/e/x.txt
+	200 berkas e/x.txt
+/f/x.txt
+	200 berkas f/x.txt
+/g/x.txt
+	403
+/h/x.txt
+	200 berkas h/x.txt
+/i/x.txt
+	200 berkas i/x.txt
+HEAD /i/x.txt
+	200
+/j/x.txt
+	403
+/j/x.txt | X-Kunci: buka
+	200 berkas j/x.txt
+/k/x.txt
+	500
+
+=== Akses menurut metode
+a/x.php b/x.php c/x.php d/x.php e/x.php
+--- a/.htaccess
+<Limit POST PUT>
+Require all denied
+</Limit>
+--- b/.htaccess
+<LimitExcept GET POST>
+Require all denied
+</LimitExcept>
+--- c/.htaccess
+<LimitExcept GET>
+Order deny,allow
+Deny from all
+</LimitExcept>
+--- d/.htaccess
+<Limit GET>
+Order allow,deny
+Allow from all
+</Limit>
+<LimitExcept GET>
+Order allow,deny
+Deny from all
+</LimitExcept>
+--- e/.htaccess
+<RequireAll>
+Require all granted
+<Limit POST>
+Require ip 10.0.0.1
+</Limit>
+</RequireAll>
+--- minta
+/a/x.php
+	200 php /a/x.php
+POST /a/x.php
+	403
+/b/x.php
+	200 php /b/x.php
+POST /b/x.php
+	200 php /b/x.php
+PUT /b/x.php
+	403
+/c/x.php
+	200 php /c/x.php
+HEAD /c/x.php
+	200
+POST /c/x.php
+	403
+/d/x.php
+	200 php /d/x.php
+POST /d/x.php
+	403
+/e/x.php
+	200 php /e/x.php
+POST /e/x.php
+	403
+
+=== Akses per berkas
+index.php config.php install.php catatan.log a.txt b.txt Berkas1.dat berkasx.dat
+--- .htaccess
+<Files config.php>
+  Order allow,deny
+  Deny from all
+</Files>
+<Files ~ "\.(log|bak)$">
+  Require all denied
+</Files>
+<FilesMatch "^install">
+  Require all denied
+</FilesMatch>
+<Files "?.txt">
+  Require all denied
+</Files>
+<Files "b.*">
+  Require all granted
+</Files>
+<Files "[a-z]erkas[!0-9].dat">
+  Require all denied
+</Files>
+--- minta
+/config.php
+	403
+/config.php/x
+	403
+/install.php
+	403
+/catatan.log
+	403
+/tidak-ada.log
+	403
+/a.txt
+	403
+/b.txt
+	200 berkas b.txt
+/Berkas1.dat
+	200 berkas Berkas1.dat
+/berkasx.dat
+	403
+/index.php
+	200 php /index.php
+
+=== Folder unggahan yang dikeraskan
+unggah/foto.jpg unggah/jahat.php unggah/jahat.phtml
+--- unggah/.htaccess
+<FilesMatch "\.(?i:php|php3|php4|php5|phtml|phar)$">
+Require all denied
+</FilesMatch>
+Options -ExecCGI -Indexes
+--- minta
+/unggah/foto.jpg
+	200 berkas unggah/foto.jpg
+/unggah/jahat.php
+	403
+/unggah/jahat.phtml
+	403
+/unggah/
+	403
+
+=== Folder terbuka di dalam folder tertutup
+a/x.txt a/buka/y.txt a/buka/dalam/z.txt b/x.txt b/buka/y.txt
+--- a/.htaccess
+Require all denied
+--- a/buka/.htaccess
+Require all granted
+--- b/.htaccess
+Order deny,allow
+Deny from all
+--- b/buka/.htaccess
+Allow from all
+--- minta
+/a/x.txt
+	403
+/a/buka/y.txt
+	200 berkas a/buka/y.txt
+/a/buka/dalam/z.txt
+	200 berkas a/buka/dalam/z.txt
+/b/x.txt
+	403
+/b/buka/y.txt
+	200 berkas b/buka/y.txt
+
+=== Folder bersandi
+admin/x.txt admin/index.php sha/x.txt campur/x.txt orang/x.txt semua/x.txt
+--- sandi/.htpasswd
+budi:$apr1$Uji12345$WlY3PSpY.Vf2nZDvBk4Dn1
+siti:{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=
+--- admin/.htaccess
+AuthType Basic
+AuthName "Khusus pengurus"
+AuthUserFile "{web}/sandi/.htpasswd"
+Require valid-user
+--- orang/.htaccess
+AuthType Basic
+AuthName "Budi saja"
+AuthUserFile "{web}/sandi/.htpasswd"
+Require user budi
+--- campur/.htaccess
+AuthType Basic
+AuthName "Campur"
+AuthUserFile "{web}/sandi/.htpasswd"
+Order deny,allow
+Deny from all
+Require valid-user
+Satisfy any
+--- semua/.htaccess
+AuthType Basic
+AuthName "Semua"
+AuthUserFile "{web}/sandi/.htpasswd"
+<RequireAll>
+Require valid-user
+Require ip 10.0.0.1
+</RequireAll>
+--- minta
+/admin/x.txt | <WWW-Authenticate
+	401 | WWW-Authenticate: Basic realm="Khusus pengurus"
+/admin/x.txt | Authorization: Basic YnVkaTpyYWhhc2lh
+	401
+/admin/x.txt | Authorization: Basic YnVkaTpzYWxhaA==
+	401
+/admin/x.txt | Authorization: Basic c2l0aTp0ZXN0
+	200 berkas admin/x.txt
+/admin/x.txt | Authorization: Basic YW5kaTpyYWhhc2lh
+	401
+/admin/ | Authorization: Basic YnVkaTpyYWhhc2lh | $REMOTE_USER | $AUTH_TYPE
+	401 | REMOTE_USER=(tidak ada) | AUTH_TYPE=(tidak ada)
+/orang/x.txt | Authorization: Basic YnVkaTpyYWhhc2lh
+	401
+/orang/x.txt | Authorization: Basic c2l0aTp0ZXN0
+	401
+/campur/x.txt
+	401
+/campur/x.txt | Authorization: Basic c2l0aTp0ZXN0
+	200 berkas campur/x.txt
+/semua/x.txt
+	403
+/semua/x.txt | Authorization: Basic YnVkaTpyYWhhc2lh
+	403
+
+=== Kepala jawaban
+x.php a.css a.js foto.jpg font.woff2 simpan.php jawab404.php rahasia.txt
+--- .htaccess
+<IfModule mod_headers.c>
+Header set X-Frame-Options "SAMEORIGIN"
+Header always set X-Selalu "ya"
+Header unset ETag
+Header unset X-Powered-By
+Header append Vary "X-Satu"
+Header append Vary "X-Dua"
+Header set X-Persen "100%% %{TIDAK}e"
+<FilesMatch "\.(css|js)$">
+Header set Cache-Control "max-age=604800, public"
+Header unset Last-Modified
+</FilesMatch>
+<FilesMatch "\.(woff2?|ttf)$">
+Header set Access-Control-Allow-Origin "*"
+</FilesMatch>
+SetEnvIf Origin "^https?://(www\.)?(teman\.test)$" ASAL=$0
+Header set X-Asal "%{ASAL}e" env=ASAL
+Header set X-Bukan "tidak ada asal" env=!ASAL
+Header edit X-Frame-Options "^SAME(.*)$" "DIUBAH-$1"
+Header merge X-Gabung satu
+Header merge X-Gabung satu
+Header merge X-Gabung dua
+Header setifempty X-Gabung tiga
+Header setifempty X-Kosong isi
+Header add X-Ganda a
+Header add X-Ganda b
+</IfModule>
+<Files rahasia.txt>
+Require all denied
+</Files>
+Redirect 301 /pindah /x.php
+--- minta
+/a.css | <X-Frame-Options | <X-Selalu | <ETag | <Cache-Control | <Last-Modified | <Vary
+	200 berkas a.css | X-Frame-Options: DIUBAH-ORIGIN | X-Selalu: ya | ETag:  | Cache-Control: max-age=604800, public | Last-Modified:  | Vary: X-Satu,X-Dua
+/x.php | <X-Frame-Options | <X-Powered-By | <X-Persen | <Vary | <X-Bukan
+	200 php /x.php | X-Frame-Options: DIUBAH-ORIGIN | X-Powered-By:  | X-Persen: 100% (null) | Vary: X-Satu,X-Dua | X-Bukan: tidak ada asal
+	apache 200 php /x.php | X-Frame-Options: DIUBAH-ORIGIN | X-Powered-By: PHP/8.3 | X-Persen: 100% (null) | Vary: X-Satu,X-Dua | X-Bukan: tidak ada asal  # Apache baru menghapus kepala dari PHP kalau ditulis Header always unset
+/font.woff2 | Origin: https://teman.test | <Access-Control-Allow-Origin | <X-Asal | <X-Bukan
+	200 berkas font.woff2 | Access-Control-Allow-Origin: * | X-Asal: https://teman.test | X-Bukan: 
+/foto.jpg | Origin: https://lain.test | <Access-Control-Allow-Origin | <X-Asal | <X-Gabung | <X-Kosong | <X-Ganda
+	200 berkas foto.jpg | Access-Control-Allow-Origin:  | X-Asal:  | X-Gabung: satu, dua | X-Kosong: isi | X-Ganda: a & b
+/jawab404.php | <X-Frame-Options | <X-Selalu
+	404 php /jawab404.php | X-Frame-Options: DIUBAH-ORIGIN | X-Selalu: ya
+/simpan.php | <Cache-Control
+	200 php /simpan.php | Cache-Control: no-store
+/rahasia.txt | <X-Frame-Options | <X-Selalu
+	403 | X-Frame-Options:  | X-Selalu: ya
+/tidak-ada.txt | <X-Frame-Options | <X-Selalu
+	404 | X-Frame-Options:  | X-Selalu: ya
+/pindah | <X-Frame-Options | <X-Selalu
+	301 -> /x.php | X-Frame-Options:  | X-Selalu: ya
+
+=== Umur simpanan
+x.php a.css a.js foto.jpg a.txt a.json simpan.php anak/b.css
+--- .htaccess
+<IfModule mod_expires.c>
+ExpiresActive On
+ExpiresDefault "access plus 2 days"
+ExpiresByType text/css "access plus 1 month"
+ExpiresByType image/* "access plus 1 year"
+ExpiresByType text/javascript A60
+ExpiresByType application/json "now plus 1 hour 30 minutes"
+</IfModule>
+<Files a.txt>
+Header set Cache-Control "private"
+</Files>
+--- anak/.htaccess
+ExpiresByType text/css "access plus 1 week"
+--- minta
+/a.css | <Cache-Control
+	200 berkas a.css | Cache-Control: max-age=2592000
+/a.js | <Cache-Control
+	200 berkas a.js | Cache-Control: max-age=60
+/foto.jpg | <Cache-Control
+	200 berkas foto.jpg | Cache-Control: max-age=31536000
+/a.json | <Cache-Control
+	200 berkas a.json | Cache-Control: max-age=5400
+/a.txt | <Cache-Control
+	200 berkas a.txt | Cache-Control: private
+/x.php | <Cache-Control
+	200 php /x.php | Cache-Control: max-age=172800
+/simpan.php | <Cache-Control | <Expires
+	200 php /simpan.php | Cache-Control: no-store | Expires: Thu, 19 Nov 1981 08:52:00 GMT
+/anak/b.css | <Cache-Control
+	200 berkas anak/b.css | Cache-Control: max-age=604800
+/tidak-ada.css | <Cache-Control
+	404 | Cache-Control: 
+
+=== Jenis berkas
+a.html b.txt c.uji d.html_gzip e.css.gz f.svgz g.tidakdikenal h.unduh i.latin
+--- .htaccess
+AddType application/x-uji .uji
+AddType text/html .html_gzip
+AddEncoding gzip .html_gzip .gz
+AddType image/svg+xml svg svgz
+AddEncoding x-gzip svgz
+AddCharset ISO-8859-2 .latin
+AddType text/plain .latin
+<Files h.unduh>
+ForceType application/octet-stream
+Header set Content-Disposition attachment
+</Files>
+AddDefaultCharset UTF-8
+--- minta
+/a.html | <Content-Type
+	200 berkas a.html | Content-Type: text/html; charset=UTF-8
+/b.txt | <Content-Type
+	200 berkas b.txt | Content-Type: text/plain; charset=UTF-8
+/c.uji | <Content-Type
+	200 berkas c.uji | Content-Type: application/x-uji
+/d.html_gzip | <Content-Type | <Content-Encoding
+	200 berkas d.html_gzip | Content-Type: text/html; charset=UTF-8 | Content-Encoding: gzip
+/e.css.gz | <Content-Type | <Content-Encoding
+	200 berkas e.css.gz | Content-Type: text/css; charset=utf-8 | Content-Encoding: gzip
+	apache 200 berkas e.css.gz | Content-Type: text/css | Content-Encoding: gzip  # berkas teks selalu disebut UTF-8
+/f.svgz | <Content-Type | <Content-Encoding
+	200 berkas f.svgz | Content-Type: image/svg+xml | Content-Encoding: x-gzip
+/h.unduh | <Content-Type | <Content-Disposition
+	200 berkas h.unduh | Content-Type: application/octet-stream | Content-Disposition: attachment
+/i.latin | <Content-Type
+	200 berkas i.latin | Content-Type: text/plain; charset=iso-8859-2
+
+=== Kode PHP tidak boleh terkirim mentah
+index.php a/x.php b/x.php c/x.php d/x.php e/x.html f/x.php g/x.php h/x.php i/x.php
+--- a/.htaccess
+RemoveHandler .php
+RemoveType .php
+--- b/.htaccess
+SetHandler none
+--- c/.htaccess
+<FilesMatch "\.php$">
+SetHandler default-handler
+</FilesMatch>
+--- d/.htaccess
+AddHandler cgi-script .php .pl .py .jsp .asp .htm .shtml .sh .cgi
+Options -ExecCGI
+--- e/.htaccess
+AddType application/x-httpd-php .html
+--- f/.htaccess
+<IfModule mime_module>
+  AddHandler application/x-httpd-ea-php83 .php .php8 .phtml
+</IfModule>
+--- g/.htaccess
+<IfModule mod_php.c>
+php_flag engine off
+</IfModule>
+--- h/.htaccess
+ForceType text/plain
+--- minta
+/a/x.php
+	403
+	apache 200 php /a/x.php  # kode yang tidak dijalankan ditutup, bukan dikirim mentah
+/b/x.php
+	403
+	apache 200 php /b/x.php  # kode yang tidak dijalankan ditutup, bukan dikirim mentah
+/c/x.php
+	403
+	apache 200 berkas c/x.php  # kode yang tidak dijalankan ditutup, bukan dikirim mentah
+/d/x.php
+	403
+	apache 200 php /d/x.php  # kode yang tidak dijalankan ditutup, bukan dikirim mentah
+/e/x.html
+	403
+	apache 200 berkas e/x.html  # kode yang tidak dijalankan ditutup, bukan dikirim mentah
+/f/x.php
+	200 php /f/x.php
+/g/x.php
+	403
+	apache 200 php /g/x.php  # kode yang tidak dijalankan ditutup, bukan dikirim mentah
+/h/x.php
+	200 php /h/x.php
+/i/x.php
+	200 php /i/x.php
+
+=== Setelan PHP
+index.php
+--- .htaccess
+<IfModule mod_php7.c>
+php_value memory_limit 1M
+</IfModule>
+<IfModule mod_php.c>
+php_value upload_max_filesize 64M
+php_value error_log "a \"b\" c"
+php_flag display_errors on
+php_flag short_open_tag 0
+</IfModule>
+--- minta
+/ | $PHP_VALUE
+	200 php /index.php | PHP_VALUE=display_errors='1';error_log='a "b" c';short_open_tag='0';upload_max_filesize='64M';
+	apache 200 php /index.php | PHP_VALUE=(tidak ada)  # di Apache hanya berlaku dengan mod_php
+
+=== Blok bersyarat
+index.php x.txt
+--- .htaccess
+<IfModule mod_tidak_ada.c>
+Require all denied
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule ^ - [F]
+</IfModule>
+</IfModule>
+<IfModule !mod_tidak_ada.c>
+Header set X-A 1
+</IfModule>
+<IfDefine TIDAK>
+Require all denied
+</IfDefine>
+<IfDefine !TIDAK>
+Header set X-B 1
+</IfDefine>
+<IfVersion >= 2.4>
+Header set X-C 1
+</IfVersion>
+<IfVersion < 2.4>
+Require all denied
+</IfVersion>
+<IFMODULE headers_module>
+header SET X-D 1
+</IFMODULE>
+--- minta
+/x.txt | <X-A | <X-B | <X-C | <X-D
+	200 berkas x.txt | X-A: 1 | X-B: 1 | X-C: 1 | X-D: 1
+
+=== Baris yang disambung dan tanda kutip
+index.php a.txt
+--- .htaccess
+# catatan
+   RewriteEngine    on  
+RewriteCond "%{QUERY_STRING}" "^(a b|a=1)$"
+RewriteRule \
+  ^uji$ \
+  "/index.php?kena=1" [L]
+Header set X-Kutip "a \"b\" \\ c"
+Header set X-Tunggal 'a "b" c'
+	Header	set	X-Tab	isi
+--- minta
+/uji?a=1
+	200 php /index.php ? kena=1
+/a.txt | <X-Kutip | <X-Tunggal | <X-Tab
+	200 berkas a.txt | X-Kutip: a "b" \ c | X-Tunggal: a "b" c | X-Tab: isi
+
+=== Aturan yang keliru
+a/x.txt b/x.txt c/x.txt d/x.txt e/x.txt f/x.txt g/x.txt h/x.txt
+--- a/.htaccess
+RewriteEngine On
+RewriteRule ^(abc$ x
+--- b/.htaccess
+Header sett X y
+--- c/.htaccess
+<IfModule mod_rewrite.c>
+RewriteEngine On
+--- d/.htaccess
+Require
+--- e/.htaccess
+RewriteRule ^a$ /b [XYZ]
+--- f/.htaccess
+Order allow, deny
+--- g/.htaccess
+PerintahAneh on
+--- h/.htaccess
+<Directory "/">
+Require all denied
+</Directory>
+--- minta
+/a/x.txt
+	500
+/b/x.txt
+	500
+/c/x.txt
+	200 berkas c/x.txt
+/d/x.txt
+	500
+/e/x.txt
+	500
+/f/x.txt
+	500
+/g/x.txt
+	200 berkas g/x.txt
+	apache 500  # perintah yang tidak dikenal dilewati dan dicatat
+/h/x.txt
+	500
+
+=== Alamat yang aneh
+index.php a.txt folder/b.txt
+--- .htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php/$1 [L]
+--- minta
+/a.txt/
+	404
+/a.txt/x
+	404
+/folder/../a.txt
+	200 berkas a.txt
+/folder/%2e%2e/a.txt
+	200 berkas a.txt
+/./a.txt
+	200 berkas a.txt
+/a%0Ab
+	200 php /index.php + /a;b
+/x/%2F/y
+	200 php /index.php + /x/y
+	apache 404  # %2F di alamat ditolak Apache
+/a+b/c%2Bd
+	200 php /index.php + /a+b/c+d
+
+=== Simpanan WP Rocket
+index.php a.css
+--- wp-content/cache/{h}/halo/index.html
+isi simpanan halo
+--- .htaccess
+AddDefaultCharset UTF-8
+<IfModule mod_mime.c>
+AddCharset UTF-8 .atom .css .js .json .rss .vtt .xml
+</IfModule>
+<IfModule mod_headers.c>
+Header unset ETag
+</IfModule>
+FileETag None
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteBase /
+RewriteCond %{HTTPS} on [OR]
+RewriteCond %{SERVER_PORT} ^443$ [OR]
+RewriteCond %{HTTP:X-Forwarded-Proto} https
+RewriteRule .* - [E=WPR_SSL:-https]
+RewriteCond %{REQUEST_METHOD} GET
+RewriteCond %{QUERY_STRING} =""
+RewriteCond %{HTTP:Cookie} !(wordpress_logged_in_.+|wp-postpass_|wptouch_switch_toggle) [NC]
+RewriteCond %{REQUEST_URI} !^(/(?:.+/)?feed(?:/(?:.+/?)?)?$|/(?:.+/)?embed/|/(index\.php/)?wp\-json(/.*|$))$ [NC]
+RewriteCond %{HTTP_USER_AGENT} !^(facebookexternalhit|WhatsApp).* [NC]
+RewriteCond "%{DOCUMENT_ROOT}/wp-content/cache/%{HTTP_HOST}%{REQUEST_URI}/index%{ENV:WPR_SSL}.html" -f
+RewriteRule .* "/wp-content/cache/%{HTTP_HOST}%{REQUEST_URI}/index%{ENV:WPR_SSL}.html" [L]
+</IfModule>
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteBase /
+RewriteRule ^index\.php$ - [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /index.php [L]
+</IfModule>
+--- minta
+/halo
+	200 php /index.php
+/halo?x=1
+	200 php /index.php ? x=1
+/halo | Cookie: wordpress_logged_in_abc=1
+	200 php /index.php
+/lain
+	200 php /index.php
+/a.css | <ETag | <Content-Type
+	200 berkas a.css | ETag:  | Content-Type: text/css; charset=utf-8
+
+=== Tanpa RewriteRule
+index.php a.txt folder/b.txt
+--- .htaccess
+Options -Indexes
+Header set X-A 1
+--- minta
+/
+	200 php /index.php
+/produk/1?a=1 | <X-A
+	200 php /index.php ? a=1 | X-A: 1
+	apache 404 | X-A:   # tanpa RewriteRule, alamat tanpa berkas tetap diserahkan ke index.php
+/folder/
+	200 php /index.php
+	apache 403  # tanpa RewriteRule, alamat tanpa berkas tetap diserahkan ke index.php
+/folder
+	200 php /index.php
+	apache 301 -> /folder/  # tanpa RewriteRule, alamat tanpa berkas tetap diserahkan ke index.php
+/wp-login.php
+	404
+
+=== CakePHP
+webroot/index.php webroot/css/a.css src/a.php .well-known/x
+--- .htaccess
+<IfModule mod_rewrite.c>
+    RewriteEngine on
+    RewriteRule    ^(\.well-known/.*)$ $1 [L]
+    RewriteRule    ^$    webroot/    [L]
+    RewriteRule    (.*) webroot/$1    [L]
+</IfModule>
+--- webroot/.htaccess
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ index.php [L]
+</IfModule>
+--- minta
+/
+	200 php /webroot/index.php
+/artikel/lihat/1?x=1
+	200 php /webroot/index.php ? x=1
+/css/a.css
+	200 berkas webroot/css/a.css
+/css
+	301 -> /webroot/css/
+/css/
+	200 php /webroot/index.php
+/src/a.php
+	200 php /webroot/index.php
+/.well-known/x
+	200 berkas .well-known/x
+
+=== Yii
+index.php aset/a.css
+--- .htaccess
+RewriteEngine on
+# if a directory or a file exists, use it directly
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+# otherwise forward it to index.php
+RewriteRule . index.php
+--- minta
+/
+	200 php /index.php
+/site/login?a=1
+	200 php /index.php ? a=1
+/aset
+	301 -> /aset/
+/aset/a.css
+	200 berkas aset/a.css
+
+=== Slim
+index.php a.css
+--- .htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_URI}::$1 ^(/.+)/(.*)::\2$
+RewriteRule ^(.*) - [E=BASE:%1]
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^(.*)$ %{ENV:BASE}index.php [QSA,L]
+--- minta
+/
+	200 php /index.php
+/halo/dunia?a=1
+	200 php /index.php ? a=1
+/a.css
+	200 berkas a.css
+
+=== PrestaShop
+index.php img/p/1/2/12-besar.jpg webservice/dispatcher.php 404.php modules/x/a.php
+--- .htaccess
+<IfModule mod_rewrite.c>
+<IfModule mod_env.c>
+SetEnv HTTP_MOD_REWRITE On
+</IfModule>
+Options -MultiViews
+RewriteEngine on
+RewriteCond %{HTTP_HOST} ^{h}$
+RewriteRule . - [E=REWRITEBASE:/]
+RewriteRule ^api$ api/ [L]
+RewriteRule ^api/(.*)$ %{ENV:REWRITEBASE}webservice/dispatcher.php?url=$1 [QSA,L]
+RewriteCond %{HTTP_HOST} ^{h}$
+RewriteRule ^([0-9])([0-9])(\-[_a-zA-Z0-9-]*)?(-[0-9]+)?/.+\.jpg$ %{ENV:REWRITEBASE}img/p/$1/$2/$1$2$3$4.jpg [L]
+RewriteCond %{REQUEST_FILENAME} -s [OR]
+RewriteCond %{REQUEST_FILENAME} -l [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^.*$ - [NC,L]
+RewriteRule ^.*$ %{ENV:REWRITEBASE}index.php [NC,L]
+</IfModule>
+AddType application/vnd.ms-fontobject .eot
+#If rewrite mod isn't enabled
+ErrorDocument 404 /index.php?controller=404
+--- minta
+/ | $HTTP_MOD_REWRITE
+	200 php /index.php | HTTP_MOD_REWRITE=On
+/baju/12-kaos.html?warna=1 | $HTTP_MOD_REWRITE | $REDIRECT_REWRITEBASE
+	200 php /index.php ? warna=1 | HTTP_MOD_REWRITE=On | REDIRECT_REWRITEBASE=/
+/12-besar/kaos.jpg
+	200 berkas img/p/1/2/12-besar.jpg
+/api/produk?x=1
+	200 php /webservice/dispatcher.php ? url=produk&x=1
+/api
+	200 php /webservice/dispatcher.php ? url=
+/modules/x/a.php
+	200 php /modules/x/a.php
+/modules/x/
+	403
+/modules
+	301 -> /modules/
+
+=== Nextcloud
+index.php remote.php ocs/v2.php core/a.js config/config.php apps/a.svg data/x.txt font.woff2
+--- .htaccess
+<IfModule mod_headers.c>
+  <IfModule mod_setenvif.c>
+    <IfModule mod_fcgid.c>
+       SetEnvIfNoCase ^Authorization$ "(.+)" XAUTHORIZATION=$1
+       RequestHeader set XAuthorization %{XAUTHORIZATION}e env=XAUTHORIZATION
+    </IfModule>
+    <IfModule mod_headers.c>
+       SetEnvIfNoCase ^Authorization$ "(.+)" XAUTHORIZATION=$1
+       RequestHeader set XAuthorization %{XAUTHORIZATION}e env=XAUTHORIZATION
+    </IfModule>
+  </IfModule>
+  <IfModule mod_env.c>
+    Header onsuccess unset Referrer-Policy
+    Header always set Referrer-Policy "no-referrer"
+    Header onsuccess unset X-Content-Type-Options
+    Header always set X-Content-Type-Options "nosniff"
+    SetEnv modHeadersAvailable true
+  </IfModule>
+  <FilesMatch "\.(woff2|otf)$">
+    Header set Cache-Control "max-age=604800"
+  </FilesMatch>
+</IfModule>
+<IfModule mod_php.c>
+  php_value default_charset 'UTF-8'
+  php_value output_buffering 0
+  <IfModule mod_env.c>
+    SetEnv htaccessWorking true
+  </IfModule>
+</IfModule>
+<IfModule mod_dir.c>
+  DirectoryIndex index.php index.html
+</IfModule>
+<IfModule pagespeed_module>
+  ModPagespeed Off
+</IfModule>
+<IfModule mod_rewrite.c>
+  RewriteEngine on
+  RewriteCond %{HTTP_USER_AGENT} DavClnt
+  RewriteRule ^$ /remote.php/webdav/ [L,R=302]
+  RewriteRule .* - [env=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+  RewriteRule ^\.well-known/carddav /remote.php/dav/ [R=301,L]
+  RewriteRule ^remote/(.*) remote.php [QSA,L]
+  RewriteRule ^(?:build|tests|config|lib|3rdparty|templates)/.* - [R=404,L]
+  RewriteRule ^\.well-known/(?!acme-challenge|pki-validation) /index.php [QSA,L]
+  RewriteRule ^ocm-provider/?$ index.php [QSA,L]
+  RewriteRule ^(?:\.(?!well-known)|autotest|occ|issue|indie|db_|console).* - [R=404,L]
+</IfModule>
+AddDefaultCharset utf-8
+Options -Indexes
+ErrorDocument 403 /index.php/error/403
+ErrorDocument 404 /index.php/error/404
+--- data/.htaccess
+<IfModule mod_authz_core.c>
+  Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+  <IfModule mod_access_compat.c>
+    Order Allow,Deny
+    Deny from all
+    Satisfy All
+  </IfModule>
+</IfModule>
+--- minta
+/ | $modHeadersAvailable | <Referrer-Policy
+	200 php /index.php | modHeadersAvailable=true | Referrer-Policy: no-referrer
+/ | User-Agent: Microsoft-WebDAV-MiniRedir DavClnt
+	302 -> /remote.php/webdav/
+/index.php/apps/files?a=1
+	200 php /index.php + /apps/files ? a=1
+/remote.php/dav/files | Authorization: Basic YTpi | $HTTP_XAUTHORIZATION | $HTTP_AUTHORIZATION
+	200 php /remote.php + /dav/files | HTTP_XAUTHORIZATION=Basic YTpi | HTTP_AUTHORIZATION=Basic YTpi
+/remote/x?y=1
+	200 php /remote.php ? y=1
+/.well-known/carddav
+	301 -> /remote.php/dav/
+/.well-known/webfinger?a=1
+	200 php /index.php ? a=1
+/config/config.php
+	404 php /index.php + /error/404
+/occ
+	404 php /index.php + /error/404
+/ocs/v2.php/x
+	200 php /ocs/v2.php + /x
+/data/x.txt
+	403 php /index.php + /error/403
+/core/a.js | <X-Content-Type-Options
+	200 berkas core/a.js | X-Content-Type-Options: nosniff
+/font.woff2 | <Cache-Control
+	200 berkas font.woff2 | Cache-Control: max-age=604800
+/ocm-provider
+	200 php /index.php
+
+=== SetEnv
+x.php a/x.php
+--- .htaccess
+SetEnv APP_ENV production
+SetEnv KOSONG
+SetEnv BERSPASI "isi dengan spasi"
+SetEnv DIHAPUS 1
+UnsetEnv DIHAPUS
+RewriteEngine On
+RewriteCond %{ENV:APP_ENV} ^production$
+RewriteRule ^cek$ x.php?terlihat=1 [L]
+RewriteRule ^y$ x.php [L]
+--- a/.htaccess
+SetEnv APP_ENV anak
+UnsetEnv BERSPASI
+--- minta
+/x.php | $APP_ENV | $KOSONG | $BERSPASI | $DIHAPUS
+	200 php /x.php | APP_ENV=production | KOSONG= | BERSPASI=isi dengan spasi | DIHAPUS=(tidak ada)
+/a/x.php | $APP_ENV | $KOSONG | $BERSPASI | $DIHAPUS
+	200 php /a/x.php | APP_ENV=anak | KOSONG= | BERSPASI=(tidak ada) | DIHAPUS=(tidak ada)
+/y | $APP_ENV | $REDIRECT_APP_ENV
+	200 php /x.php | APP_ENV=production | REDIRECT_APP_ENV=production
+/cek
+	404
+
+=== Pindah alamat situs
+a.html
+--- .htaccess
+RedirectMatch 301 ^/(?!tetap)(.*)$ https://baru.test/$1
+--- minta
+/
+	301 -> https://baru.test/
+/a/b%20c?x=1
+	301 -> https://baru.test/a/b%20c?x=1
+/tetap/di/sini
+	404
+
+=== Pindah seluruh situs dengan Redirect
+a.html
+--- .htaccess
+Redirect 301 / https://baru.test/
+--- minta
+/
+	301 -> https://baru.test/
+/a/b%20c?x=1&y=%2F
+	301 -> https://baru.test/a/b%20c?x=1&y=%2F
+
+=== Pindah seluruh situs dengan RewriteRule
+a.html
+--- .htaccess
+RewriteEngine On
+RewriteRule ^(.*)$ https://baru.test/$1 [R=301,L]
+--- minta
+/
+	301 -> https://baru.test/
+/a/b%20c?x=1&y=%2F
+	301 -> https://baru.test/a/b%20c?x=1&y=%2F
+/caf%C3%A9/%5Ba%5D
+	301 -> https://baru.test/caf%C3%A9/%5Ba%5D
+/a%25b
+	301 -> https://baru.test/a%25b
+
+=== Buang garis miring di ujung
+index.php folder/index.php a.txt
+--- .htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.+)/$ /$1 [R=301,L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php?q=$1 [L,QSA]
+--- minta
+/produk/
+	301 -> /produk
+/produk/a%20b/?x=1
+	301 -> /produk/a%20b?x=1
+/folder/
+	200 php /folder/index.php
+/folder
+	301 -> /folder/
+/produk
+	200 php /index.php ? q=produk
+
+=== Tambah garis miring di ujung
+index.php a.txt
+--- .htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_URI} !(.*)/$
+RewriteCond %{REQUEST_URI} !\.[a-zA-Z0-9]{2,5}$
+RewriteRule ^(.*)$ https://{h}/$1/ [L,R=301]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule . index.php [L]
+--- minta
+/produk?x=1
+	301 -> https://{h}/produk/?x=1
+/produk/
+	200 php /index.php
+/a.txt
+	200 berkas a.txt
+/b.txt
+	200 php /index.php
+
+=== Folder tanpa garis miring yang alamatnya diganti
+index.php ada/a.txt public/isi/a.txt
+--- .htaccess
+RewriteEngine On
+RewriteRule ^isi(.*)$ public/isi$1 [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^(.*)$ index.php?q=$1 [L,QSA]
+--- minta
+/ada
+	301 -> /ada/
+	apache 301 -> /ada/?q=ada  # query dari RewriteRule tidak ikut ke alamat pengalihan
+/ada?x=1
+	301 -> /ada/?x=1
+	apache 301 -> /ada/?q=ada&x=1  # query dari RewriteRule tidak ikut ke alamat pengalihan
+/ada/
+	200 php /index.php ? q=ada/
+/isi
+	301 -> /public/isi/
+	apache 301 -> /public/isi/?q=public/isi  # query dari RewriteRule tidak ikut ke alamat pengalihan
+/isi/a.txt
+	200 berkas public/isi/a.txt
+
+=== Alamat lengkap ke situs sendiri tanpa tanda R
+index.php a.txt
+--- .htaccess
+RewriteEngine On
+RewriteRule ^satu$ http://{h}/a.txt [L]
+RewriteRule ^dua$ http://{h}/a.txt
+RewriteRule ^tiga$ http://{h}/a.txt?x=1 [R=303,L]
+RewriteRule ^empat$ http://lain.test/a.txt [L]
+RewriteRule ^lima$ //lain.test/a.txt [R,L]
+--- minta
+/satu
+	200 berkas a.txt
+	apache 302 -> /a.txt  # Apache di uji ini tidak memakai port 80, jadi alamatnya dianggap situs lain
+/dua?x=1
+	200 berkas a.txt
+	apache 302 -> /a.txt?x=1  # Apache di uji ini tidak memakai port 80, jadi alamatnya dianggap situs lain
+/tiga
+	303 -> /a.txt?x=1
+/empat
+	302 -> http://lain.test/a.txt
+/lima
+	302 -> /lain.test/a.txt
+	apache 302 -> //lain.test/a.txt  # garis miring ganda dirapikan, supaya tidak dibaca sebagai situs lain
+
+=== Hanya query yang berubah
+index.php a.php
+--- .htaccess
+RewriteEngine On
+RewriteCond %{QUERY_STRING} ^lama=(\d+)$
+RewriteRule ^a\.php$ a.php?baru=%1 [L]
+RewriteCond %{QUERY_STRING} !tambah
+RewriteRule ^index\.php$ index.php?tambah=1 [QSA,L]
+--- minta
+/a.php?lama=5
+	200 php /a.php ? baru=5
+/a.php?x=5
+	200 php /a.php ? x=5
+/?a=1
+	200 php /index.php ? tambah=1&a=1
+/index.php?a=1
+	200 php /index.php ? tambah=1&a=1
+
+=== Nama berkas berspasi dan bertanda persen
+gambar/a b.txt gambar/c%41.txt gambar/d+e.txt
+--- .htaccess
+RewriteEngine On
+RewriteRule ^foto/(.*)$ gambar/$1 [L]
+--- minta
+/gambar/a%20b.txt
+	404
+/foto/a%20b.txt
+	404
+/foto/d+e.txt
+	200 berkas gambar/d+e.txt
+/foto/c%2541.txt
+	200 berkas gambar/c%41.txt
+	apache 404  # Apache membuka sandi persennya dua kali
+
+=== Rujukan syarat
+index.php
+--- .htaccess
+RewriteEngine On
+RewriteCond %{QUERY_STRING} ^a=([^&]*)&b=([^&]*)$
+RewriteCond %{HTTP_HOST} ^(k)
+RewriteRule ^satu$ index.php?h=%1&dua=%2 [L]
+RewriteCond %{QUERY_STRING} ^a=([^&]*)$
+RewriteCond %{HTTP_HOST} !^(x)
+RewriteRule ^dua$ index.php?h=%1 [L]
+RewriteCond %{QUERY_STRING} ^a=(1)$ [OR]
+RewriteCond %{QUERY_STRING} ^a=(2)$
+RewriteRule ^tiga$ index.php?h=%1 [L]
+RewriteCond $1:%{REQUEST_METHOD} ^(.*):GET$
+RewriteRule ^empat/(.*)$ index.php?h=%1 [L]
+RewriteRule ^(lima)(enam)?$ index.php?h=$1-$2-$3 [L]
+RewriteRule !^(ada|index) index.php?h=$0 [L]
+--- minta
+/satu?a=1&b=2
+	200 php /index.php ? h=k&dua=
+/dua?a=1
+	200 php /index.php ? h=1
+/tiga?a=1
+	200 php /index.php ? h=1
+/tiga?a=2
+	200 php /index.php ? h=2
+/tiga?a=3
+	200 php /index.php ? h=
+/empat/x/y
+	200 php /index.php ? h=x/y
+/lima
+	200 php /index.php ? h=lima--
+/entah
+	200 php /index.php ? h=
+/ada
+	404
+
+=== PATH_INFO dan RewriteRule
+index.php skrip.php a.txt
+--- .htaccess
+RewriteEngine On
+RewriteRule ^skrip\.php/buang/(.*)$ index.php?b=$1 [L]
+RewriteRule ^skrip\.php$ index.php?tanpa=1 [L]
+RewriteRule ^index\.php/(.+)$ /$1 [R=301,L]
+RewriteRule ^a\.txt/(.*)$ index.php?a=$1 [L]
+RewriteRule ^dua/(.*)$ skrip.php/$1
+RewriteRule ^skrip\.php/(x.*)$ index.php?dua=$1 [L]
+--- minta
+/skrip.php/buang/1
+	200 php /index.php ? b=1
+/skrip.php
+	200 php /index.php ? tanpa=1
+/skrip.php/lain
+	200 php /skrip.php + /lain
+/index.php/produk/1?a=1
+	301 -> /produk/1?a=1
+/a.txt/b
+	200 php /index.php ? a=b
+/dua/x/y
+	200 php /index.php ? dua=x/y/x/y
+/dua/z/y
+	200 php /skrip.php + /z/y
+
+=== Halaman galat untuk sandi dan larangan
+401.html 403.html 500.html a/x.txt b/x.txt c/x.txt
+--- .htaccess
+ErrorDocument 401 /401.html
+ErrorDocument 403 /403.html
+ErrorDocument 500 /500.html
+Header set X-Biasa ya
+Header always set X-Selalu ya
+--- a/.htaccess
+AuthType Basic
+AuthName "Uji"
+AuthUserFile "{web}/tidak-ada"
+Require valid-user
+--- b/.htaccess
+Deny from all
+--- c/.htaccess
+RewriteEngine On
+RewriteRule ^ - [R=500]
+--- minta
+/a/x.txt | <WWW-Authenticate | <X-Biasa | <X-Selalu
+	401 berkas 401.html | WWW-Authenticate: Basic realm="Uji" | X-Biasa: ya | X-Selalu: ya
+/b/x.txt | <X-Biasa | <X-Selalu
+	403 berkas 403.html | X-Biasa: ya | X-Selalu: ya
+/c/x.txt
+	500 berkas 500.html
+
+=== Halaman galat yang diatur bertingkat
+umum.html anak/khusus.html anak/a.txt anak/cucu/b.txt
+--- .htaccess
+ErrorDocument 404 /umum.html
+ErrorDocument 403 "umum"
+--- anak/.htaccess
+ErrorDocument 404 /anak/khusus.html
+--- anak/cucu/.htaccess
+ErrorDocument 404 default
+--- minta
+/x
+	404 berkas umum.html
+/anak/x
+	404 berkas anak/khusus.html
+/anak/cucu/x
+	404
+
+=== Kepala jawaban bertingkat
+a.txt anak/b.txt anak/x.php simpan.php
+--- .htaccess
+Header set X-A induk
+Header set X-B induk
+Header append X-C induk
+<Files b.txt>
+Header set X-D berkas-induk
+</Files>
+Header set Cache-Control "max-age=60"
+--- anak/.htaccess
+Header set X-A anak
+Header unset X-B
+Header append X-C anak
+Header set X-D anak
+--- minta
+/a.txt | <X-A | <X-B | <X-C | <X-D
+	200 berkas a.txt | X-A: induk | X-B: induk | X-C: induk | X-D: 
+/anak/b.txt | <X-A | <X-B | <X-C | <X-D
+	200 berkas anak/b.txt | X-A: anak | X-B:  | X-C: induk, anak | X-D: berkas-induk
+/simpan.php | <Cache-Control
+	200 php /simpan.php | Cache-Control: no-store
+	apache 200 php /simpan.php | Cache-Control: no-store & max-age=60  # larangan menyimpan dari PHP tidak ditimpa
+
+=== CORS
+api.php
+--- .htaccess
+Header always set Access-Control-Allow-Origin "*"
+Header always set Access-Control-Allow-Methods "POST, GET, OPTIONS, DELETE, PUT"
+RewriteEngine On
+RewriteCond %{REQUEST_METHOD} OPTIONS
+RewriteRule ^(.*)$ $1 [R=200,L]
+--- minta
+/api.php | <Access-Control-Allow-Origin | <Access-Control-Allow-Methods
+	200 php /api.php | Access-Control-Allow-Origin: * | Access-Control-Allow-Methods: POST, GET, OPTIONS, DELETE, PUT
+OPTIONS /api.php | <Access-Control-Allow-Origin
+	200 | Access-Control-Allow-Origin: *
+OPTIONS /tidak-ada | <Access-Control-Allow-Origin
+	200 | Access-Control-Allow-Origin: *
+
+=== Nama perintah dengan huruf campur
+index.php a.txt
+--- .htaccess
+REWRITEENGINE ON
+rewritecond %{request_filename} !-f
+RewriteRule ^(.*)$ index.php?q=$1 [qsa,l]
+rewriterule ^x$ index.php [L]
+DIRECTORYINDEX a.txt
+--- minta
+/a.txt
+	200 berkas a.txt
+/x
+	200 php /index.php ? q=x
+/
+	200 php /index.php ? q=
+
+=== DirectoryIndex dan FallbackResource
+index.php a/b.txt c/index.html
+--- .htaccess
+DirectoryIndex disabled
+FallbackResource /index.php
+--- minta
+/a/
+	403
+/c/
+	403
+
+=== RewriteRule untuk halaman depan folder
+index.php admin/index.php admin/a.php
+--- .htaccess
+RewriteEngine On
+RewriteRule ^admin/index\.php$ admin/a.php [L]
+RewriteRule ^index\.php$ - [F]
+--- minta
+/admin/
+	200 php /admin/a.php
+/admin/index.php
+	200 php /admin/a.php
+/
+	403
+/index.php
+	403
+
+=== Folder terlarang bersarang RewriteRule
+index.php rahasia/a.txt terbuka/a.txt
+--- .htaccess
+RewriteEngine On
+RewriteRule ^intip$ rahasia/a.txt [L]
+RewriteRule ^rahasia/ - [F]
+RewriteRule ^lihat$ terbuka/a.txt [L]
+--- terbuka/.htaccess
+Require all denied
+--- minta
+/intip
+	403
+/rahasia/a.txt
+	403
+/lihat
+	403
+
+=== Blok yang belum ditutup
+a/x.txt b/x.txt c/x.txt d/x.txt
+--- a/.htaccess
+<Files x.txt>
+Require all denied
+--- b/.htaccess
+<IfModule mod_tidak_ada.c>
+Require all denied
+--- c/.htaccess
+Require all granted
+</IfModule>
+--- d/.htaccess
+<IfModule mod_rewrite.c
+Require all denied
+</IfModule>
+--- minta
+/a/x.txt
+	500
+/b/x.txt
+	500
+/c/x.txt
+	500
+/d/x.txt
+	500
+
+=== Perintah yang isinya keliru
+a/x.txt b/x.txt c/x.txt d/x.txt e/x.txt f/x.txt g/x.txt h/x.txt i/x.txt j/x.txt k/x.txt l/x.txt m/x.txt
+--- a/.htaccess
+RewriteBase sub
+--- b/.htaccess
+RewriteCond %{X}
+--- c/.htaccess
+Redirect 301 /a
+--- d/.htaccess
+Redirect 301 lama /baru
+--- e/.htaccess
+Redirect 301 /lama baru
+--- f/.htaccess
+Require ip 300.1.1.1
+--- g/.htaccess
+Require all boleh
+--- h/.htaccess
+ErrorDocument 200 /a
+--- i/.htaccess
+ExpiresDefault "access plus sebulan"
+--- j/.htaccess
+ExpiresActive ya
+--- k/.htaccess
+Allow from
+--- l/.htaccess
+Satisfy mungkin
+--- m/.htaccess
+RewriteEngine mungkin
+--- minta
+/a/x.txt
+	500
+/b/x.txt
+	500
+/c/x.txt
+	301 -> /a
+/d/x.txt
+	200 berkas d/x.txt
+/e/x.txt
+	500
+/f/x.txt
+	500
+/g/x.txt
+	500
+/h/x.txt
+	200 berkas h/x.txt
+/i/x.txt
+	500
+/j/x.txt
+	500
+/k/x.txt
+	500
+/l/x.txt
+	500
+/m/x.txt
+	500
+
+=== Redirect tanpa alamat asal
+a/x.txt b/x.txt c/x.txt
+--- a/.htaccess
+Redirect 301 https://baru.test/depan
+--- b/.htaccess
+Redirect https://baru.test/depan
+--- c/.htaccess
+Redirect gone
+--- minta
+/a/x.txt?q=1
+	301 -> https://baru.test/depan?q=1
+/a/
+	301 -> https://baru.test/depan
+/b/x.txt
+	302 -> https://baru.test/depan
+/c/x.txt
+	410
+
+=== R dengan status biasa
+index.php a.txt
+--- .htaccess
+Header set X-A 1
+Header always set X-B 1
+RewriteEngine On
+RewriteRule ^dua$ - [R=204,L]
+RewriteRule ^tiga$ /a.txt [R=200]
+--- minta
+/dua | <X-A | <X-B
+	204 | X-A:  | X-B: 1
+/tiga | <X-A | <X-B
+	200 | X-A:  | X-B: 1
+
+=== Header Cache-Control untuk halaman PHP
+simpan.php x.php
+--- .htaccess
+Header set Cache-Control "max-age=60"
+Header always set X-B 1
+--- minta
+/x.php | <Cache-Control
+	200 php /x.php | Cache-Control: max-age=60
+/simpan.php | <Cache-Control
+	200 php /simpan.php | Cache-Control: no-store
+	apache 200 php /simpan.php | Cache-Control: no-store & max-age=60  # larangan menyimpan dari PHP tidak ditimpa
