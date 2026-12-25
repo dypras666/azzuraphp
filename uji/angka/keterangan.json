@@ -1,0 +1,32 @@
+{
+  "alat": "Aplikasi kasir PHP dengan MariaDB di STB HG680P: Amlogic S905X, 4 inti Cortex-A53, RAM 2 GB, Debian 13",
+  "sisi": {
+    "azzuraphp": {
+      "Server web": "azzuraphp 0.1.0",
+      "PHP": "8.3.38, PHP-FPM",
+      "Pekerja": "paling banyak 6, dinyalakan saat dibutuhkan",
+      "OPcache": "128 MB",
+      "Database": "MariaDB 11.8 di STB yang sama, sambungan tetap",
+      "Batas RAM": "512 MB",
+      "CPUWeight": "10"
+    },
+    "Container nginx dan PHP-FPM": {
+      "Server web": "nginx",
+      "PHP": "8.3.38, PHP-FPM, image `serversideup/php:8.3-fpm-nginx-alpine` di Podman",
+      "Pekerja": "6, selalu menyala",
+      "OPcache": "256 MB",
+      "Database": "MariaDB 11.8 di STB yang sama, sambungan tetap",
+      "Batas RAM": "512 MB",
+      "CPUWeight": "10"
+    }
+  },
+  "disk_mb": {
+    "azzuraphp": 128.2,
+    "Container nginx dan PHP-FPM": 132.9
+  },
+  "htaccess": [
+    ["Tanpa .htaccess", 704],
+    ["Aturan aplikasi kasir", 758],
+    ["Aturan WP Rocket", 693]
+  ]
+}

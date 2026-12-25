@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="410" height="182" viewBox="0 0 410 182" role="img">
+<title>Tanpa database, 10 serentak</title><style>
+text{font:13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#191919}
+.judul{font-size:14px;font-weight:600}.angka{font-weight:600}.redup{fill:#666;font-size:12px}
+.alas{fill:#fff;stroke:#e7e7e7}.kisi{stroke:#e7e7e7}.sumbu{stroke:#c2c2c2}.tunjuk{stroke:#949494;fill:none}
+.w1{fill:#257de0}.w2{fill:#f47230}.g{stroke-width:2;fill:none;stroke-linejoin:round;stroke-linecap:round}.g1{stroke:#257de0}.g2{stroke:#f47230}.titik{stroke:#fff;stroke-width:2}
+@media(prefers-color-scheme:dark){text{fill:#efefef}.redup{fill:#9c9c9c}.alas{fill:#0d1117;stroke:#303030}.kisi{stroke:#303030}.sumbu{stroke:#474747}.tunjuk{stroke:#757575}
+.w1{fill:#338ced}.w2{fill:#e76624}.g1{stroke:#338ced}.g2{stroke:#e76624}.titik{stroke:#0d1117}}
+</style>
+<rect class="alas" x=".5" y=".5" width="409" height="181" rx="8"/>
+<text x="16" y="28" class="judul">Tanpa database, 10 serentak</text><text x="394" y="28" class="redup" text-anchor="end">per detik</text>
+<circle class="w1" cx="21" cy="46" r="5"/><text x="32" y="50" class="redup">azzuraphp</text><circle class="w2" cx="111.7" cy="46" r="5"/><text x="122.7" y="50" class="redup">Container nginx dan PHP-FPM</text><text x="16" y="76">Halaman PHP kosong</text><path class="w1" d="M16 83h313.4a4 4 0 0 1 4 4v2a4 4 0 0 1 -4 4h-313.4z"><title>Halaman PHP kosong, azzuraphp: 703 per detik</title></path><text x="340.4" y="92.5" class="angka">703</text><path class="w2" d="M16 97h319.7a4 4 0 0 1 4 4v2a4 4 0 0 1 -4 4h-319.7z"><title>Halaman PHP kosong, Container nginx dan PHP-FPM: 717 per detik</title></path><text x="346.7" y="106.5" class="angka">717</text><text x="16" y="132">Berkas statis</text><path class="w1" d="M16 139h318.8a4 4 0 0 1 4 4v2a4 4 0 0 1 -4 4h-318.8z"><title>Berkas statis, azzuraphp: 715 per detik</title></path><text x="345.8" y="148.5" class="angka">715</text><path class="w2" d="M16 153h326a4 4 0 0 1 4 4v2a4 4 0 0 1 -4 4h-326z"><title>Berkas statis, Container nginx dan PHP-FPM: 731 per detik</title></path><text x="353" y="162.5" class="angka">731</text>
+</svg>

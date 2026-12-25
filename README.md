@@ -19,6 +19,19 @@ OPcache menyala. `memory_limit` dan ukuran OPcache dihitung dari jatah RAM aplik
 
 Pelayannya memakai satu inti CPU untuk tiap delapan pekerja, karena kerja beratnya ada di PHP. Jumlah lain bisa diisi lewat variabel `GOMAXPROCS`.
 
+## Hasil ukur
+
+Aplikasi kasir PHP 8.3 dengan MariaDB di STB HG680P (4 inti Cortex-A53, RAM 2 GB), dibandingkan dengan image `serversideup/php:8.3-fpm-nginx-alpine` di Podman. Versi PHP dan jumlah pekerjanya sama.
+
+<p>
+<img src="uji/grafik/laju.svg" alt="Permintaan yang dilayani" width="410">
+<img src="uji/grafik/p95.svg" alt="Waktu jawab, 95% tercepat" width="410">
+<img src="uji/grafik/ram.svg" alt="RAM" width="410">
+<img src="uji/grafik/cpu.svg" alt="CPU server web dan PHP" width="410">
+</p>
+
+Grafik lain, tabel angka, dan syarat ujinya ada di [uji/hasil.md](uji/hasil.md).
+
 ## .htaccess
 
 `.htaccess` di folder web dan di semua folder di bawahnya diikuti. Perubahannya terbaca paling lama satu detik kemudian, tanpa menyalakan ulang.
