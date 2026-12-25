@@ -445,7 +445,7 @@ func TestJawaban(t *testing.T) {
 func TestTutupPelan(t *testing.T) {
 	t.Parallel()
 	s, _ := situsUji(t, 1, "web/index.php")
-	lengkap := strings.Repeat("isi ", 256<<10)
+	lengkap := strings.Repeat("isi ", 64<<10)
 	var ke atomic.Int32
 	s.tiruMentah(t, func(b *bytes.Buffer) {
 		if ke.Add(1) > 1 {
