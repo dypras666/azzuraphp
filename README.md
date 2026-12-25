@@ -48,6 +48,8 @@ Grafik lain, tabel angka, dan syarat ujinya ada di [uji/hasil.md](uji/hasil.md).
 | Variabel dan setelan PHP | `SetEnv`, `UnsetEnv`, `PassEnv`, `SetEnvIf`, `BrowserMatch`, `php_value`, `php_flag` |
 | Bagian bersyarat | `<Files>`, `<FilesMatch>`, `<Limit>`, `<LimitExcept>`, `<IfModule>`, `<IfDefine>`, `<IfVersion>` |
 
+WordPress menulis `.htaccess`-nya sendiri saat alamat cantiknya disimpan, sama seperti di Apache.
+
 Hasilnya dicocokkan dengan Apache 2.4 lewat 100 lebih contoh aturan di [htaccess.txt](src/testdata/htaccess.txt), termasuk aturan bawaan WordPress, Laravel, CodeIgniter, Symfony, Joomla, dan Drupal. Yang sengaja dibedakan dicatat di sana beserta alasannya. Yang paling terasa:
 
 - Perintah yang belum didukung dilewati dan dicatat di log. Perintah yang salah tulis membuat foldernya berstatus 500, sama seperti di Apache.

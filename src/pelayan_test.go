@@ -281,7 +281,7 @@ func TestPelayan(t *testing.T) {
 
 	r, isi := minta(t, "GET", u+"/info.php/a%20b?x=1&y=%2F", nil, "Cookie", "a=1", "X-Uji", "ya", "X_Real_IP", "192.0.2.1", "Proxy", "http://192.0.2.1")
 	m := lihat(isi)
-	for k, v := range map[string]string{"SCRIPT_FILENAME": s.folder + "/info.php", "DOCUMENT_ROOT": s.folder, "DOCUMENT_URI": "/info.php/a b", "REDIRECT_STATUS": "200"} {
+	for k, v := range map[string]string{"SCRIPT_FILENAME": s.folder + "/info.php", "DOCUMENT_ROOT": s.folder, "DOCUMENT_URI": "/info.php/a b", "REDIRECT_STATUS": "200", "SERVER_SOFTWARE": namaPelayan} {
 		if m.CGI[k] != v {
 			t.Errorf("%s: %q, harusnya %q", k, m.CGI[k], v)
 		}

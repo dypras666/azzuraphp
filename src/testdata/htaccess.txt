@@ -1141,6 +1141,20 @@ RewriteRule ^uji index.php [L]
 /uji/a/b?x=1 | X-Uji: satu | Cookie: a=1; b=2 | $REDIRECT_M | $REDIRECT_N | $REDIRECT_O | $REDIRECT_P | $REDIRECT_Q | $REDIRECT_R
 	200 php /index.php ? x=1 | REDIRECT_M={web}/uji | REDIRECT_N={web} | REDIRECT_O=false | REDIRECT_P=x=1 | REDIRECT_Q=a=1; b=2 | REDIRECT_R=/uji/a/b
 
+=== Mengaku sebagai Apache
+index.php ada.php
+--- .htaccess
+RewriteEngine On
+RewriteCond %{SERVER_SOFTWARE} Apache
+RewriteRule ^uji$ ada.php [L]
+RewriteCond %{SERVER_SOFTWARE} !Apache
+RewriteRule ^uji2$ ada.php [L]
+--- minta
+/uji
+	200 php /ada.php
+/uji2
+	404
+
 === Pengalihan biasa
 baru.php a/b.txt
 --- .htaccess

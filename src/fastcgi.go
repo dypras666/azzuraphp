@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -102,7 +104,7 @@ func (s *situs) param(b []byte, r *permintaan, t *tujuan, panjang int64) []byte 
 		p("HTTPS", "on")
 	}
 	p("GATEWAY_INTERFACE", "CGI/1.1")
-	p("SERVER_SOFTWARE", "azzuraphp")
+	p("SERVER_SOFTWARE", namaPelayan)
 	p("SERVER_PROTOCOL", r.protokol)
 	p("SERVER_NAME", a.nama)
 	p("SERVER_PORT", a.portTuju)
@@ -323,6 +325,11 @@ func (s *situs) sapuPHP(lama time.Duration) {
 	})
 	if s.sapu = nil; len(s.php) > 0 {
 		s.sapu = time.AfterFunc(max(lamaSimpan-kini.Sub(s.php[0].sejak), time.Second), func() { s.sapuPHP(lamaSimpan) })
+	} else if s.bukaPHP == 0 {
+		go func() { // sudah sepi, jadi memori bekas saat ramai dikembalikan ke sistem; isi sync.Pool baru dilepas di putaran kedua
+			runtime.GC()
+			debug.FreeOSMemory()
+		}()
 	}
 }
 

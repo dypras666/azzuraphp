@@ -651,7 +651,7 @@ func (p *putaran) variabel(nama string) string {
 	case "SERVER_PROTOCOL":
 		return r.protokol
 	case "SERVER_SOFTWARE":
-		return "azzuraphp"
+		return namaPelayan
 	case "REMOTE_ADDR", "REMOTE_HOST", "CONN_REMOTE_ADDR":
 		return p.asal.ip
 	case "REMOTE_PORT":

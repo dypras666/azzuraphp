@@ -17,6 +17,9 @@ import (
 
 const Versi = "0.2.0"
 
+// namaPelayan menyebut Apache, karena WordPress dan aplikasi lain baru menulis .htaccess sendiri kalau melihat nama itu.
+const namaPelayan = "azzuraphp (Apache-compatible)"
+
 const bantuan = `azzuraphp %s, pelayan aplikasi PHP untuk STB dan server kecil
 
 Pemakaian:
