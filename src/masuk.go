@@ -29,8 +29,14 @@ func (p *putaran) masuk() int {
 	for b := range strings.Lines(string(isi)) {
 		if n, sidik, ada := strings.Cut(strings.TrimSpace(b), ":"); ada && n == nama {
 			sidik, _, _ = strings.Cut(sidik, ":")
-			if !p.s.sandiCocok(p.r, sandi, sidik) {
-				break
+			switch cocok, err := p.s.sandiCocok(p.r, sandi, sidik); {
+			case err != nil: // bukan salah sandinya
+				if err != errPergi {
+					p.s.catat(p.r, "sandinya belum bisa diperiksa: %v", err)
+				}
+				return 503
+			case !cocok:
+				return 401
 			}
 			p.pengguna = nama
 			return 0
@@ -53,26 +59,28 @@ const maksIngat = 1000
 
 // sandiCocok mengenal semua bentuk yang dibuat htpasswd. Yang benar diingat, karena bcrypt sengaja dibuat lambat dan peramban
 // mengirim sandinya di setiap permintaan.
-func (s *situs) sandiCocok(r *permintaan, sandi, sidik string) bool {
+func (s *situs) sandiCocok(r *permintaan, sandi, sidik string) (benar bool, err error) {
 	kunci := sha256.Sum256([]byte(sidik + "\x00" + sandi))
 	s.kunci.Lock()
 	ingat := s.sandiBenar[kunci]
 	s.kunci.Unlock()
 	if ingat {
-		return true
+		return true, nil
 	}
-	benar := false
 	if x, ada := strings.CutPrefix(sidik, "{SHA}"); ada {
 		h := sha1.Sum([]byte(sandi))
 		benar = subtle.ConstantTimeCompare([]byte(x), []byte(base64.StdEncoding.EncodeToString(h[:]))) == 1
 	} else if l := strings.Split(sidik, "$"); len(l) == 4 && l[1] == "apr1" {
 		benar = subtle.ConstantTimeCompare([]byte(l[3]), []byte(md5Apache(sandi, l[2]))) == 1
 	} else if sidik != "" {
-		if s.tunggu(r.k) != nil {
-			return false
+		if err = s.tunggu(r.k); err != nil {
+			return false, err
 		}
-		isi, _ := s.tanya(r, [2]string{"AZZURA_SANDI", sandi}, [2]string{"AZZURA_SIDIK", sidik})
-		<-s.pekerja
+		isi, err := s.tanya(r, [2]string{"AZZURA_SANDI", sandi}, [2]string{"AZZURA_SIDIK", sidik})
+		s.lepas()
+		if err != nil {
+			return false, err
+		}
 		benar = isi == "ya"
 	}
 	if benar {
@@ -83,7 +91,7 @@ func (s *situs) sandiCocok(r *permintaan, sandi, sidik string) bool {
 		s.sandiBenar[kunci] = true
 		s.kunci.Unlock()
 	}
-	return benar
+	return benar, nil
 }
 
 // md5Apache menghitung sidik $apr1$, bentuk bawaan htpasswd.

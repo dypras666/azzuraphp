@@ -196,7 +196,7 @@ func (r *permintaan) urai(teks string) int {
 		if lama || adaPanjang {
 			return 400
 		}
-		if !strings.EqualFold(berpotong, "chunked") {
+		if !samaNama(berpotong, "chunked") {
 			return 501
 		}
 		r.panjang = -1

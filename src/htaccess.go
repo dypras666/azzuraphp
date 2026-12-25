@@ -216,24 +216,28 @@ func (s *situs) folderIni(jalur string) (a *aturan, folder bool, st keterangan) 
 	switch {
 	case !st.biasa():
 		c.isi, c.ubah, c.besar = nil, time.Time{}, 0
-	case c.isi == nil || !st.ubah.Equal(c.ubah) || st.besar != c.besar:
-		c.isi, c.ubah, c.besar = s.bacaAturan(nama, jalur), st.ubah, st.besar
+	case c.isi == nil || c.isi == takTerbaca || !st.ubah.Equal(c.ubah) || st.besar != c.besar:
+		c.isi, c.ubah, c.besar = s.bacaAturan(nama, jalur, c.isi), st.ubah, st.besar
 	}
 	return c.isi, true, keterangan{}
 }
 
-func (s *situs) bacaAturan(nama, jalur string) *aturan {
+// takTerbaca: .htaccess-nya ada tetapi tidak bisa dibaca. Lebih baik foldernya ditutup daripada aturannya diam-diam hilang.
+var takTerbaca = &aturan{salah: true}
+
+func (s *situs) bacaAturan(nama, jalur string, lama *aturan) *aturan {
 	catat := func(baris int, pesan string) { fmt.Fprintf(s.log, "%s/.htaccess baris %d: %s\n", jalur, baris, pesan) }
 	f, err := os.Open(nama)
-	if err != nil { // ada tetapi tidak bisa dibaca: lebih baik ditutup daripada aturannya diam-diam hilang
-		catat(0, "tidak bisa dibaca")
-		return &aturan{salah: true}
+	var isi []byte
+	if err == nil {
+		isi, err = io.ReadAll(io.LimitReader(f, maksAturan))
+		f.Close()
 	}
-	defer f.Close()
-	isi, err := io.ReadAll(io.LimitReader(f, maksAturan))
 	if err != nil {
-		catat(0, "tidak bisa dibaca")
-		return &aturan{salah: true}
+		if lama != takTerbaca { // dicoba lagi tiap detik, tetapi cukup dicatat sekali
+			catat(0, "tidak bisa dibaca")
+		}
+		return takTerbaca
 	}
 	return uraiAturan(string(isi), s.folder+jalur+"/", catat)
 }
@@ -309,6 +313,9 @@ func (p *putaran) wariskan(status int) {
 	for k, v := range lama {
 		p.env["REDIRECT_"+k] = v
 	}
+	if p.pengguna != "" {
+		p.env["REDIRECT_REMOTE_USER"] = p.pengguna
+	}
 }
 
 // langkah mencari jawaban untuk satu alamat. ulang terisi kalau alamatnya diganti dan harus ditelusuri dari awal.
@@ -333,6 +340,7 @@ func (p *putaran) langkah(uri string, sub bool) (t tujuan, ulang string) {
 			p.at.tandai[i].pasang(p)
 		}
 	}
+	p.pengguna = "" // alamat yang baru bisa meminta nama dan sandi dari berkas lain
 	if n := p.periksaAkses(); n != 0 {
 		return tujuan{status: n}, ""
 	}
@@ -401,9 +409,10 @@ func (p *putaran) akhiri() (t tujuan, ulang string) {
 		if ulang != "" || t.status < 400 {
 			return true
 		}
-		galat := t.status
-		*p = simpan
-		t = tujuan{status: galat}
+		if t.status == 401 {
+			simpan.at = p.at // nama yang tampil di kotak sandinya diatur di sana
+		}
+		*p, t = simpan, tujuan{status: t.status}
 		return false
 	}
 	cadangan := func() bool {
@@ -423,9 +432,10 @@ func (p *putaran) akhiri() (t tujuan, ulang string) {
 				return t, ulang
 			}
 		}
-		if t.status == 0 {
-			t.status = 403 // daftar isi folder tidak pernah ditampilkan
+		if t.status != 0 { // halaman depannya ada, tetapi tidak boleh dibuka
+			return t, ""
 		}
+		t.status = 403 // daftar isi folder tidak pernah ditampilkan
 	case p.st.ada && (p.sisa == "" || kodePHP(p.nama)):
 		return p.berkasIni(), ""
 	default:
@@ -775,6 +785,19 @@ func (p *putaran) lokal() bool {
 // ---- menjawabnya ----
 
 func (s *situs) ikutiAturan(j *jawaban, r *permintaan, jalur string, x jejak) {
+	defer func() {
+		switch x := recover(); x {
+		case nil:
+		case errRumit:
+			s.catat(r, ".htaccess tidak bisa diterapkan: %v", errRumit)
+			if j.putus = j.sudah; !j.sudah {
+				j.siapkan()
+				j.pesan(500, pesanTolak[500])
+			}
+		default:
+			panic(x)
+		}
+	}()
 	p := &putaran{s: s, r: r, asal: asalnya(r), jejak: x, ditelusuri: true}
 	t := p.jalankan(jalur, r.args, 200)
 	if t.status == 401 {

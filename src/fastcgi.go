@@ -129,9 +129,10 @@ func (s *situs) param(b []byte, r *permintaan, t *tujuan, panjang int64) []byte 
 		p("CONTENT_LENGTH", "")
 	}
 	p("HTTP_HOST", r.host)
+kepala:
 	for i, x := range r.kepala {
-		// Garis bawah ditolak supaya X_Real_IP tidak bisa menyamar sebagai X-Real-IP. Proxy ditolak karena dibaca sebagai HTTP_PROXY.
-		if strings.IndexByte(x.nama, '_') >= 0 || samaNama(x.nama, "Proxy") || samaNama(x.nama, "Content-Type") || samaNama(x.nama, "Content-Length") ||
+		// Proxy ditolak karena dibaca sebagai HTTP_PROXY.
+		if samaNama(x.nama, "Proxy") || samaNama(x.nama, "Content-Type") || samaNama(x.nama, "Content-Length") ||
 			slices.ContainsFunc(r.kepala[:i], func(y barisKepala) bool { return samaNama(x.nama, y.nama) }) {
 			continue
 		}
@@ -141,15 +142,20 @@ func (s *situs) param(b []byte, r *permintaan, t *tujuan, panjang int64) []byte 
 				nilai += pisahKepala(x.nama) + y.nilai
 			}
 		}
+		awal := len(b)
 		b = append(panjangParam(panjangParam(b, len("HTTP_")+len(x.nama)), len(nilai)), "HTTP_"...)
 		for i := range len(x.nama) {
-			c := x.nama[i]
-			if c >= 'a' && c <= 'z' {
-				c -= 'a' - 'A'
-			} else if c == '-' {
-				c = '_'
+			switch c := x.nama[i]; {
+			case c >= 'a' && c <= 'z':
+				b = append(b, c-'a'+'A')
+			case c == '-':
+				b = append(b, '_')
+			case hurufAngka(c):
+				b = append(b, c)
+			default: // X_Real_IP dan X.Real.IP dibaca PHP sebagai X-Real-IP, jadi dibuang seperti di Apache
+				b = b[:awal]
+				continue kepala
 			}
-			b = append(b, c)
 		}
 		b = append(b, nilai...)
 	}

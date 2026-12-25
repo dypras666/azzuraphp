@@ -18,10 +18,12 @@ import (
 const (
 	lamaMenganggur = 2 * time.Minute // Cloudflare Tunnel menyimpan sambungan selama 90 detik
 	lamaKepala     = 15 * time.Second
-	lamaKiriman    = 10 * time.Minute
-	maksDiam       = time.Minute // pengunjung yang berhenti membaca jawabannya
+	lajuKiriman    = 16 << 10    // tiap byte sebanyak ini menambah lamaKiriman satu detik, supaya yang besar tetap sampai
+	maksDiam       = time.Minute // pengunjung yang berhenti mengirim kirimannya, atau berhenti membaca jawabannya
 	maksDibuang    = 256 << 10   // kiriman yang tidak dipakai, supaya sambungannya masih bisa dipakai lagi
 )
+
+var lamaKiriman = 10 * time.Minute // untuk satu kiriman. Dipendekkan saat uji
 
 // pelayan menerima sambungan pengunjung. Tiap sambungan diurus satu goroutine sampai ditutup.
 type pelayan struct {
@@ -30,6 +32,7 @@ type pelayan struct {
 	henti atomic.Bool
 	kunci sync.Mutex
 	semua map[*sambungan]struct{}
+	maks  int // sambungan yang terbuka bersamaan. Nol: tanpa batas
 }
 
 func buatPelayan(s *situs, pintu net.Listener) *pelayan {
@@ -63,10 +66,29 @@ func (p *pelayan) layani() error {
 		k.r.k, k.j.k, k.j.r = k, k, &k.r
 		k.r.ip, k.r.port, _ = net.SplitHostPort(c.RemoteAddr().String())
 		k.r.sini, k.r.portSini, _ = net.SplitHostPort(c.LocalAddr().String())
-		p.kunci.Lock()
-		p.semua[k] = struct{}{}
-		p.kunci.Unlock()
+		p.daftarkan(k)
 		go k.jalan()
+	}
+}
+
+// daftarkan mencatat sambungan baru. Kalau sudah penuh, beberapa yang sedang menganggur diputus, dan peramban membukanya lagi saat
+// perlu. Kalau semuanya sedang dipakai, yang baru menunggu di kernel, supaya satu mesin tidak bisa menghabiskan RAM.
+func (p *pelayan) daftarkan(k *sambungan) {
+	for ; ; time.Sleep(5 * time.Millisecond) {
+		p.kunci.Lock()
+		if p.maks == 0 || len(p.semua) < p.maks {
+			p.semua[k] = struct{}{}
+			p.kunci.Unlock()
+			return
+		}
+		n := 0
+		for x := range p.semua {
+			if n < 16 && x.diam.Load() {
+				_ = x.soket.SetReadDeadline(time.Unix(1, 0))
+				n++
+			}
+		}
+		p.kunci.Unlock()
 	}
 }
 
@@ -100,9 +122,9 @@ type sambungan struct {
 	diam        atomic.Bool // menunggu permintaan berikutnya
 	jam         *time.Timer // dipakai selama antre
 
-	potong potongan // untuk kiriman berpotongan
-	sisa   int64    // kiriman, atau potongannya, yang belum dibaca
-	mulai  bool     // batas waktu untuk membaca kiriman sudah dipasang
+	potong potongan  // untuk kiriman berpotongan
+	sisa   int64     // kiriman, atau potongannya, yang belum dibaca
+	sampai time.Time // batas waktu untuk seluruh kirimannya. Kosong: belum mulai dibaca
 }
 
 func (k *sambungan) jalan() {
@@ -162,7 +184,7 @@ func (k *sambungan) terima() bool {
 			if status := k.r.urai(teks); status != 0 {
 				return k.tolak(status)
 			}
-			k.potong, k.sisa, k.mulai = 0, k.r.panjang, false
+			k.potong, k.sisa, k.sampai = 0, k.r.panjang, time.Time{}
 			if k.r.panjang < 0 {
 				k.potong, k.sisa = sebelumPotongan, 0
 			}
@@ -179,6 +201,7 @@ func (k *sambungan) terima() bool {
 			k.b = append(k.b, make([]byte, len(k.b))...)
 		}
 		if k.akhir == 0 {
+			sebagian = false
 			k.diam.Store(true)
 			k.batasi(time.Now(), lamaMenganggur-10*time.Second, lamaMenganggur)
 			if k.p.henti.Load() {
@@ -266,11 +289,13 @@ func (k *sambungan) Read(b []byte) (int, error) {
 }
 
 func (k *sambungan) bacaKiriman(b []byte) (int, error) {
-	if !k.mulai {
-		k.mulai = true
-		k.batas = time.Now().Add(lamaKiriman)
-		_ = k.soket.SetReadDeadline(k.batas)
+	kini := time.Now()
+	if k.sampai.IsZero() {
+		k.sampai, k.batas = kini.Add(lamaKiriman), time.Time{}
+	} else if kini.After(k.sampai) {
+		return 0, os.ErrDeadlineExceeded
 	}
+	k.batasi(kini, maksDiam-10*time.Second, maksDiam)
 	if k.r.izin {
 		k.r.izin = false
 		if err := k.tulis(maksDiam, []byte("HTTP/1.1 100 Continue\r\n\r\n")); err != nil {
@@ -278,6 +303,7 @@ func (k *sambungan) bacaKiriman(b []byte) (int, error) {
 		}
 	}
 	n, err := k.baca(b)
+	k.sampai = k.sampai.Add(time.Duration(n) * time.Second / lajuKiriman)
 	if err == io.EOF {
 		err = io.ErrUnexpectedEOF
 	}
@@ -426,10 +452,10 @@ func (j *jawaban) kirim(status int, panjang int64, isi []byte, habis bool) error
 
 // susun menyiapkan baris status dan kepalanya di j.b.
 func (j *jawaban) susun(status int, panjang int64) {
-	j.sudah = true
 	if j.t != nil && status >= 200 {
 		status = j.t.sesuaikan(&j.kepala, status)
 	}
+	j.sudah = true
 	tanpaIsi := status == 204 || status == 304
 	j.kosong = tanpaIsi || j.r.metode == "HEAD"
 	b, lama := j.b[:0], j.r.protokol == "HTTP/1.0"
@@ -471,8 +497,8 @@ func (j *jawaban) susun(status int, panjang int64) {
 		j.potong = true
 		b = append(b, "Transfer-Encoding: chunked\r\n"...)
 	}
-	if j.k.sisa > maksDibuang || j.r.izin || j.k.p.henti.Load() {
-		j.r.tutup = true
+	if j.k.sisa > maksDibuang || j.r.panjang < 0 && !j.k.utuh() || j.r.izin || j.k.p.henti.Load() {
+		j.r.tutup = true // sisa kirimannya terlalu besar atau tidak diketahui besarnya
 	}
 	if j.r.tutup {
 		b = append(b, "Connection: close\r\n"...)

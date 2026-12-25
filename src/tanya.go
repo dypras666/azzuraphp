@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -43,7 +44,14 @@ func (s *situs) tanya(r *permintaan, isi ...[2]string) (jawab string, err error)
 			return "", err
 		}
 	}
-	return string(c.isi()[max(ujungKepala(c.isi()), 0):]), nil
+	n := ujungKepala(c.isi())
+	if n < 0 {
+		return "", errors.New("jawabannya tanpa kepala")
+	}
+	if status, _, _ := kepalaPHP(&kepala{}, string(c.isi()[:n])); status != 200 { // pesan galat jangan dibaca sebagai jawabannya
+		return "", fmt.Errorf("PHP menjawab dengan status %d", status)
+	}
+	return string(c.isi()[n:]), nil
 }
 
 // setelanPHP menyusun isi PHP_VALUE dari php_value dan php_flag. PHP-FPM membiarkan setelan itu menempel di pekerjanya, jadi yang

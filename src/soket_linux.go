@@ -264,7 +264,10 @@ func bukaBerkas(nama string) (berkas, keterangan, error) {
 	var st syscall.Stat_t
 	n := jalurC(tempat[:0], nama)
 	// O_NONBLOCK: pipa yang kebetulan ada di folder web tidak boleh menahan seluruh pelayan.
-	fd, _, e := syscall.RawSyscall6(syscall.SYS_OPENAT, dariSini, uintptr(unsafe.Pointer(unsafe.SliceData(n))), syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0, 0, 0)
+	fd, e := uintptr(0), syscall.EINTR
+	for e == syscall.EINTR { // terpotong sinyal, misalnya di folder jaringan
+		fd, _, e = syscall.RawSyscall6(syscall.SYS_OPENAT, dariSini, uintptr(unsafe.Pointer(unsafe.SliceData(n))), syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0, 0, 0)
+	}
 	if e != 0 {
 		return berkas{}, keterangan{}, e
 	}

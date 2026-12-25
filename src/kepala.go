@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"mime"
@@ -189,11 +190,11 @@ func bacaUmur(s string) (u umur, err error) {
 	return u, nil
 }
 
-func (a *aturan) pasangUmur(h *kepala) {
+func (a *aturan) pasangUmur(h *kepala, t *tujuan) {
 	if a.umurNyala != ya || len(a.umur) == 0 || h.ambil("Expires") != "" {
 		return
 	}
-	jenis, _, _ := strings.Cut(strings.ToLower(h.ambil("Content-Type")), ";")
+	jenis, _, _ := strings.Cut(strings.ToLower(cmp.Or(h.ambil("Content-Type"), t.jenisIsi)), ";")
 	jenis = strings.TrimSpace(jenis)
 	u, ada := a.umur[jenis]
 	if !ada {
@@ -207,8 +208,10 @@ func (a *aturan) pasangUmur(h *kepala) {
 	kini := time.Now()
 	sampai := kini.Add(u.lama)
 	if u.ubah {
-		diubah, err := bacaWaktu(h.ambil("Last-Modified"))
-		if err != nil {
+		diubah := t.ubah
+		if x, err := bacaWaktu(h.ambil("Last-Modified")); err == nil {
+			diubah = x
+		} else if diubah.IsZero() {
 			return
 		}
 		sampai = diubah.Add(u.lama)
@@ -230,7 +233,7 @@ func (t *tujuan) sesuaikan(h *kepala, status int) int {
 	// Halaman yang dilarang PHP disimpan, misalnya yang berisi sesi, tidak boleh jadi tersimpan gara-gara aturan untuk semua berkas.
 	jaga := t.skrip != "" && h.ambil("Cache-Control") != ""
 	if status < 400 {
-		t.aturan.pasangUmur(h)
+		t.aturan.pasangUmur(h, t)
 	}
 	for i := range t.aturan.kepala {
 		if x := &t.aturan.kepala[i]; x.selalu || !t.sendiri && (!jaga || !samaNama(x.nama, "Cache-Control")) {

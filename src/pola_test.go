@@ -137,6 +137,28 @@ func TestPolaPerl(t *testing.T) {
 		{`x(?!y)$|\Aq`, "xy", "-"},
 		{`(?!z)(a|b)*c`, "abac", "abac|a"},
 		{`(?!z)(a*)*b`, "aab", "aab|"},
+		{`(?<!a)b`, "ab", "-"},
+		{`(?<!a|bc)d`, "bcdad", "-"},
+		{`(?<!a|bc)d`, "cd", "d"},
+		{`(?<=^|/)x`, "ax/x", "x"},
+		{`(?<=a{2,3})b`, "ab aab", "b"},
+		{`(?<=(a|bc))d`, "bcd", "d|bc"},
+		{`(?<=a(?!b).)d`, "abdacd", "d"},
+		{`(?<=\Qa.\E)b`, "axba.b", "b"},
+		{`(?<!\bx)y`, "xy", "-"},
+		{`(a)(?<=\1)b`, "ab", "ab|a"},
+		{`(?<=(?i)A)b`, "ab", "b"},
+		// Tiap byte satu huruf, juga di luar ASCII.
+		{`^.$`, "\xc3\xa9", "-"},
+		{`.`, "\xc3\xa9", "\xc3"},
+		{`a(.)`, "a\xc3\xa9", "a\xc3|\xc3"},
+		{`[\x80-\xff]+`, "a\xc3\xa9b", "\xc3\xa9"},
+		{`[^\x20-\x7e]`, "a\xff", "\xff"},
+		{`\xc3(.*)$`, "a\xc3\xa9b", "\xc3\xa9b|\xa9b"},
+		{"caf\xc3\xa9$", "/caf\xc3\xa9", "caf\xc3\xa9"},
+		{"[\xc3\xa9]", "\xa9", "\xa9"},
+		{`(?!z)[\x80-\xff]+`, "a\xc3\xa9b", "\xc3\xa9"},
+		{"(\xff)|b", "b", "b|"},
 	} {
 		p, err := buatPola(x[0], false)
 		if err != nil {
@@ -167,11 +189,51 @@ func TestPolaPerl(t *testing.T) {
 			t.Fatal(err)
 		}
 		mulai := time.Now()
-		if p.cari(strings.Repeat("a", 5000)+"!") != nil {
-			t.Errorf("%s harusnya tidak cocok", s)
+		if m, habis := p.cariSendiri(strings.Repeat("a", 5000) + "!"); m != nil || !habis {
+			t.Errorf("%s: %v %v", s, m, habis)
 		}
 		if x := time.Since(mulai); x > 2*time.Second {
 			t.Errorf("%s memakan %v", s, x)
+		}
+	}
+}
+
+// TestPolaPanjang: teks yang panjang tidak boleh membuat aturan yang melarang sesuatu terlewati, dan tidak boleh menghabiskan CPU.
+func TestPolaPanjang(t *testing.T) {
+	panjang := strings.Repeat("a", 1000)
+	for _, x := range []struct {
+		pola, teks string
+		cocok      bool
+	}{
+		{`(?<!aman_)eval\(`, strings.Repeat(panjang, 31) + "eval(1)", true},
+		{`(?<!aman_)eval\(`, strings.Repeat(panjang, 31) + "aman_eval(1)", false},
+		{`(?!aman)[a-z]+=eval\(`, "p=" + panjang + "&x=eval(1)", true},
+		{`^(?!.*\.(?:css|js)$).*$`, strings.Repeat(panjang, 31), true},
+		{`^(?=.*x)(?=.*y)`, strings.Repeat(panjang, 31), false},
+	} {
+		p, err := buatPola(x.pola, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mulai := time.Now()
+		if m, habis := p.cariSendiri(x.teks); habis || (m != nil) != x.cocok {
+			t.Errorf("%s: %v, habis %v", x.pola, m, habis)
+		}
+		if n := time.Since(mulai); n > time.Second {
+			t.Errorf("%s memakan %v", x.pola, n)
+		}
+	}
+	for _, s := range []string{`(?=.*a)b`, `(?=[^&]*a)b`, `(?=[a-z]*a)b`} {
+		p, err := buatPola(s, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mulai := time.Now()
+		_, habis := p.cariSendiri(strings.Repeat(panjang, 31) + "bot")
+		if n := time.Since(mulai); n > 2*time.Second {
+			t.Errorf("%s memakan %v", s, n)
+		} else {
+			t.Logf("%s: %v, habis %v", s, n, habis)
 		}
 	}
 }
@@ -184,7 +246,7 @@ func FuzzPola(f *testing.F) {
 		if err != nil || len(s) > 200 || len(teks) > 200 {
 			return
 		}
-		if m := p.cari(teks); m != nil && (m[0] < 0 || m[1] < m[0] || m[1] > len(teks)) {
+		if m, _ := p.cariSendiri(teks); m != nil && (m[0] < 0 || m[1] < m[0] || m[1] > len(teks)) {
 			t.Errorf("%v", m)
 		}
 	})

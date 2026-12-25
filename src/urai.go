@@ -257,7 +257,7 @@ func pecahKata(s string) (l []string) {
 var isiMinimal = map[string]int{"rewriteengine": 1, "rewritebase": 1, "rewriteoptions": 1, "rewritecond": 2, "rewriterule": 2,
 	"redirect": 1, "redirectmatch": 2, "redirectpermanent": 2, "redirecttemp": 2,
 	"order": 1, "allow": 2, "deny": 2, "satisfy": 1, "require": 1, "sslrequiressl": 0, "sslrequire": 0,
-	"authtype": 1, "authname": 1, "authuserfile": 1, "authbasicprovider": 1,
+	"authtype": 1, "authname": 1, "authuserfile": 1, "authbasicprovider": 1, "authmerging": 1,
 	"errordocument": 2, "directoryindex": 1, "fallbackresource": 1, "directoryslash": 1,
 	"header": 2, "requestheader": 2, "expiresactive": 1, "expiresdefault": 1, "expiresbytype": 2,
 	"addtype": 2, "forcetype": 1, "addcharset": 2, "adddefaultcharset": 1, "addencoding": 2, "removetype": 1, "removeencoding": 1, "removecharset": 1,
@@ -271,7 +271,7 @@ var diamkan = func() map[string]bool {
 	for x := range strings.FieldsSeq(`fileetag serversignature contentdigest enablesendfile enablemmap addlanguage defaultlanguage languagepriority
 		forcelanguagepriority addoutputfilter addoutputfilterbytype setoutputfilter addinputfilter setinputfilter indexoptions indexignore indexorderdefault
 		addicon addiconbytype addiconbyencoding defaulticon adddescription headername readmename cgipassauth acceptpathinfo xbithack
-		authgroupfile authbasicauthoritative authzmerging authmerging limitrequestbody modpagespeed`) {
+		authgroupfile authbasicauthoritative limitrequestbody modpagespeed`) {
 		m[x] = true
 	}
 	return m
@@ -342,6 +342,10 @@ func (p *pembaca) perintah(nama, sisa string) error {
 	case "authbasicprovider":
 		if !strings.EqualFold(l[0], "file") {
 			a.caraMasuk = l[0]
+		}
+	case "authmerging":
+		if !strings.EqualFold(l[0], "off") { // syarat folder induknya seharusnya tetap berlaku
+			p.tutup("AuthMerging belum didukung, jadi foldernya ditutup")
 		}
 
 	case "errordocument":

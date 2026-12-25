@@ -154,6 +154,63 @@ func TestSambunganPHP(t *testing.T) {
 	}
 }
 
+// TestBadanTanpaSimpan: sambungan yang membawa isi permintaan tidak boleh dipakai lagi (CVE-2026-129289).
+func TestBadanTanpaSimpan(t *testing.T) {
+	t.Parallel()
+	s, _ := situsUji(t, 1, "web/index.php")
+	l, err := net.Listen("unix", s.soket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	simpan := make(chan bool, 9)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				mulai, tetap := false, false
+				for k := make([]byte, 8); ; {
+					if _, err := io.ReadFull(c, k); err != nil {
+						return
+					}
+					n := int(binary.BigEndian.Uint16(k[4:]))
+					isi := make([]byte, n+int(k[6]))
+					_, _ = io.ReadFull(c, isi)
+					switch {
+					case k[1] == cgiMulai:
+						mulai, tetap = true, isi[2]&1 == 1
+						simpan <- tetap
+					case k[1] == cgiMasuk && n == 0 && mulai:
+						mulai = false
+						_, _ = c.Write(tambahRekaman(nil, cgiKeluar, []byte("Content-Type: text/plain\r\n\r\nok")))
+						_, _ = c.Write([]byte{1, cgiSelesai, 0, 1, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+						if !tetap {
+							return
+						}
+					}
+				}
+			}()
+		}
+	}()
+	u := s.buka(t)
+	for _, x := range []struct {
+		metode string
+		besar  int
+		mau    bool
+	}{{"GET", 0, true}, {"POST", 0, true}, {"POST", 5, false}, {"GET", 5, false}, {"POST", 8400, false}, {"POST", maksBadanRAM + 1, false}, {"GET", 0, true}} {
+		if r, isi := minta(t, x.metode, u+"/", strings.NewReader(strings.Repeat("A", x.besar))); r.StatusCode != 200 || isi != "ok" {
+			t.Errorf("%d %q", r.StatusCode, isi)
+		}
+		if y := <-simpan; y != x.mau {
+			t.Errorf("%s dengan %d byte: sambungannya disimpan %v", x.metode, x.besar, y)
+		}
+	}
+}
+
 func TestSambunganPHPSibuk(t *testing.T) {
 	t.Parallel()
 	s, log := situsUji(t, 4, "web/index.php")

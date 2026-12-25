@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,8 +46,8 @@ func (s *situs) buka(t *testing.T) (alamat string) {
 	return s.lewat(t, "")
 }
 
-// lewat membuka pintu yang pengunjungnya terlihat datang dari alamat tertentu.
-func (s *situs) lewat(t *testing.T, dari string) (alamat string) {
+// lewat membuka pintu yang pengunjungnya terlihat datang dari alamat tertentu. maks: batas sambungannya.
+func (s *situs) lewat(t *testing.T, dari string, maks ...int) (alamat string) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -57,6 +58,7 @@ func (s *situs) lewat(t *testing.T, dari string) (alamat string) {
 		l = pintuLain{l, net.TCPAddrFromAddrPort(netip.MustParseAddrPort(dari))}
 	}
 	p := buatPelayan(s, l)
+	p.maks = append(maks, 0)[0]
 	selesai := make(chan error, 1)
 	go func() { selesai <- p.layani() }()
 	t.Cleanup(func() {
@@ -279,7 +281,7 @@ func TestPelayan(t *testing.T) {
 		return m
 	}
 
-	r, isi := minta(t, "GET", u+"/info.php/a%20b?x=1&y=%2F", nil, "Cookie", "a=1", "X-Uji", "ya", "X_Real_IP", "192.0.2.1", "Proxy", "http://192.0.2.1")
+	r, isi := minta(t, "GET", u+"/info.php/a%20b?x=1&y=%2F", nil, "Cookie", "a=1", "X-Uji", "ya", "X_Real_IP", "192.0.2.1", "X.Real.IP", "192.0.2.1", "Proxy", "http://192.0.2.1")
 	m := lihat(isi)
 	for k, v := range map[string]string{"SCRIPT_FILENAME": s.folder + "/info.php", "DOCUMENT_ROOT": s.folder, "DOCUMENT_URI": "/info.php/a b", "REDIRECT_STATUS": "200", "SERVER_SOFTWARE": namaPelayan} {
 		if m.CGI[k] != v {
@@ -289,7 +291,7 @@ func TestPelayan(t *testing.T) {
 	if r.StatusCode != 200 || !strings.HasPrefix(m.Dari, "127.0.0.1:") || m.Alamat != "/info.php/a%20b?x=1&y=%2F" || m.Host != strings.TrimPrefix(u, "http://") || m.Aman || m.CGI["HTTPS"] != "" {
 		t.Errorf("%d %+v", r.StatusCode, m)
 	}
-	if m.Kepala.Get("X-Uji") != "ya" || m.Kepala.Get("Cookie") != "a=1" || m.Kepala.Get("X-Real-Ip") != "" || m.Kepala.Get("Proxy") != "" {
+	if m.Kepala.Get("X-Uji") != "ya" || m.Kepala.Get("Cookie") != "a=1" || m.Kepala.Get("X-Real-Ip") != "" || m.Kepala.Get("Proxy") != "" || strings.Contains(isi, "192.0.2.1") {
 		t.Errorf("kepala: %v", m.Kepala)
 	}
 
@@ -411,6 +413,12 @@ func TestJawaban(t *testing.T) {
 	}
 }
 
+func (s *situs) menunggu() int {
+	s.kunciAntre.Lock()
+	defer s.kunciAntre.Unlock()
+	return len(s.antrean)
+}
+
 func TestAntre(t *testing.T) {
 	t.Parallel()
 	s, _ := situsUji(t, 2, "web/index.php")
@@ -433,8 +441,8 @@ func TestAntre(t *testing.T) {
 		})
 	}
 	g.Wait()
-	if puncak.Load() != 2 || s.antre.Load() != 0 {
-		t.Errorf("paling banyak %d permintaan bersamaan, sisa antrean %d", puncak.Load(), s.antre.Load())
+	if puncak.Load() != 2 || s.menunggu() != 0 {
+		t.Errorf("paling banyak %d permintaan bersamaan, sisa antrean %d", puncak.Load(), s.menunggu())
 	}
 	// Semua pekerja sibuk: yang pengunjungnya pergi tidak ikut dikerjakan, dan antreannya ada batasnya.
 	s.pekerja <- struct{}{}
@@ -442,19 +450,153 @@ func TestAntre(t *testing.T) {
 	if x := sambungMentah(t, u); runtime.GOOS == "linux" { // di sistem lain tidak diketahui
 		fmt.Fprint(x, "GET / HTTP/1.1\r\nHost: a\r\n\r\n")
 		x.Close()
-		for n := 0; s.antre.Load() == 0 && n < 100; n++ {
+		for n := 0; s.menunggu() == 0 && n < 100; n++ {
 			time.Sleep(10 * time.Millisecond)
 		}
-		for n := 0; s.antre.Load() > 0; n++ {
+		for n := 0; s.menunggu() > 0; n++ {
 			if time.Sleep(20 * time.Millisecond); n > 150 {
 				t.Fatal("yang sudah pergi masih mengantre")
 			}
 		}
 	}
-	s.antre.Add(maksAntre)
-	defer s.antre.Add(-maksAntre)
+	s.kunciAntre.Lock()
+	s.antrean = make([]chan struct{}, maksAntre)
+	s.kunciAntre.Unlock()
 	if r, _ := minta(t, "GET", u+"/", nil); r.StatusCode != 503 || r.Header.Get("Retry-After") == "" {
 		t.Errorf("%d", r.StatusCode)
+	}
+}
+
+// sambunganUji memberi satu pengunjung yang tersambung, beserta ujung miliknya.
+func sambunganUji(t *testing.T) (*sambungan, net.Conn) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	a, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := &sambungan{}
+	if err := k.pasang(b); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = a.Close(), b.Close() })
+	return k, a
+}
+
+// TestAntreUrut: yang datang lebih dulu dilayani lebih dulu, juga kalau antreannya lebih lama daripada pemeriksaan tiap detik.
+func TestAntreUrut(t *testing.T) {
+	t.Parallel()
+	s := &situs{pekerja: make(chan struct{}, 1)}
+	s.pekerja <- struct{}{}
+	dapat := make(chan int, 9)
+	for i := range 6 {
+		k, tamu := sambunganUji(t)
+		go func() {
+			if err := s.tunggu(k); err != nil {
+				dapat <- -i
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+			dapat <- i
+			s.lepas()
+		}()
+		for s.menunggu() != i+1 {
+			time.Sleep(time.Millisecond)
+		}
+		if i == 2 {
+			_ = tamu.Close()
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
+	s.lepas()
+	var urut []int
+	for range 6 {
+		urut = append(urut, <-dapat)
+	}
+	mau := []int{0, 1, 2, 3, 4, 5}
+	if runtime.GOOS == "linux" { // di sistem lain tidak diketahui kalau pengunjungnya pergi
+		mau = []int{-2, 0, 1, 3, 4, 5}
+	}
+	if !slices.Equal(urut, mau) {
+		t.Errorf("urutannya %v, harusnya %v", urut, mau)
+	}
+
+	// Tidak ada tempat yang hilang atau dipakai dua kali, walaupun banyak yang pergi tepat saat gilirannya tiba.
+	s = &situs{pekerja: make(chan struct{}, 3)}
+	var kini, puncak, pergi atomic.Int32
+	var g sync.WaitGroup
+	for i := range 120 {
+		k, tamu := sambunganUji(t)
+		g.Go(func() {
+			if i%3 == 0 {
+				time.AfterFunc(time.Duration(i)*10*time.Millisecond, func() { _ = tamu.Close() })
+			}
+			if s.tunggu(k) != nil {
+				pergi.Add(1)
+				return
+			}
+			n := kini.Add(1)
+			for p := puncak.Load(); n > p && !puncak.CompareAndSwap(p, n); p = puncak.Load() {
+			}
+			time.Sleep(50 * time.Millisecond)
+			kini.Add(-1)
+			s.lepas()
+		})
+	}
+	g.Wait()
+	if len(s.pekerja) != 0 || len(s.antrean) != 0 || puncak.Load() != 3 {
+		t.Errorf("tempat terpakai %d, antrean %d, puncak %d", len(s.pekerja), len(s.antrean), puncak.Load())
+	}
+	if runtime.GOOS == "linux" && pergi.Load() == 0 {
+		t.Error("tidak ada yang pergi, jadi ujinya tidak berarti")
+	}
+}
+
+// TestTanyaGagal: PHP yang sedang bermasalah tidak boleh terbaca sebagai sandi yang salah, dan pesan galatnya bukan isi setelan.
+func TestTanyaGagal(t *testing.T) {
+	t.Parallel()
+	s, log := situsUji(t, 1, "web/index.php", "web/x/a.txt")
+	tulisBerkas(t, s.folder+"/pw", "budi:$2y$10$abc\n")
+	tulisBerkas(t, s.folder+"/x/.htaccess", "AuthType Basic\nAuthName a\nAuthUserFile "+s.folder+"/pw\nRequire valid-user\n")
+	tulisBerkas(t, s.folder+"/.htaccess", "php_value memory_limit 64M\n")
+	var jawab atomic.Value
+	jawab.Store("")
+	s.tiruMentah(t, func(b *bytes.Buffer) {
+		if x := jawab.Load().(string); x != "" {
+			tulisRekaman(b, cgiKeluar, []byte(x))
+			tulisRekaman(b, cgiSelesai, make([]byte, 8))
+		}
+	})
+	u := s.buka(t)
+	for _, x := range []struct {
+		jawab string
+		kode  int
+	}{
+		{"Status: 404 Not Found\r\nContent-Type: text/html\r\n\r\nFile not found.\n", 503},
+		{"tanpa kepala", 503},
+		{"", 503},
+		{"Content-Type: text/html\r\n\r\ntidak", 401},
+		{"Content-Type: text/html\r\n\r\nya", 200},
+		{"", 200}, // sudah diingat
+	} {
+		jawab.Store(x.jawab)
+		if r, _ := minta(t, "GET", u+"/x/a.txt", nil, "Authorization", "Basic YnVkaTphYmM="); r.StatusCode != x.kode {
+			t.Errorf("%q: %d, harusnya %d", x.jawab, r.StatusCode, x.kode)
+		}
+	}
+	jawab.Store("Status: 404 Not Found\r\nContent-Type: text/html\r\n\r\nFile not found.\n")
+	minta(t, "GET", u+"/", nil)
+	if len(s.iniAsli) != 0 || !strings.Contains(log.String(), "php_value tidak bisa dipasang: PHP menjawab dengan status 404") {
+		t.Errorf("%v %s", s.iniAsli, log)
 	}
 }
 

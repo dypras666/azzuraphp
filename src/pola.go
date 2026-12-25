@@ -34,10 +34,30 @@ var polaMudah = map[string]int8{"": polaAwal, "^": polaAwal, ".": polaIsi, ".*":
 var polaTetap = regexp.MustCompile(`^\^((?:[\w/ -]|\\[./_-])+)\$$`)
 
 const (
-	maksLangkah = 100_000 // satu pencarian, supaya alamat yang sengaja dibuat rumit tidak menghabiskan CPU
-	maksDalam   = 5_000   // perulangan yang bertumpuk, supaya tidak menghabiskan RAM
+	maksLangkah = 1_000_000 // satu pencarian, supaya alamat yang sengaja dibuat rumit tidak menghabiskan CPU
+	maksDalam   = 5_000     // perulangan yang bertumpuk, supaya tidak menghabiskan RAM
 	tanpaBatas  = 1 << 30
 )
+
+// errRumit dilempar cari dan ditangkap ikutiAturan. Tidak diketahui apakah polanya cocok, jadi permintaannya ditolak. Kalau dianggap
+// tidak cocok, aturan yang melarang sesuatu bisa dilewati dengan alamat yang sengaja dipanjangkan.
+var errRumit = errors.New("polanya terlalu rumit untuk teks sepanjang ini")
+
+// perByte menjadikan tiap byte di atas 0x7f satu huruf. Apache mencocokkan per byte, sedangkan pustaka Go per huruf UTF-8.
+func perByte(s string) string {
+	i := 0
+	for i < len(s) && s[i] < utf8.RuneSelf {
+		i++
+	}
+	if i == len(s) {
+		return s
+	}
+	b := append(make([]byte, 0, 2*len(s)), s[:i]...)
+	for ; i < len(s); i++ {
+		b = utf8.AppendRune(b, rune(s[i]))
+	}
+	return string(b)
+}
 
 // buatPola menyiapkan satu regex. samaBesar: huruf besar dan kecil dianggap sama.
 func buatPola(s string, samaBesar bool) (*pola, error) {
@@ -45,7 +65,7 @@ func buatPola(s string, samaBesar bool) (*pola, error) {
 	if samaBesar {
 		awal = "(?is)"
 	}
-	if re, err := regexp.Compile(awal + s); err == nil {
+	if re, err := regexp.Compile(awal + perByte(s)); err == nil {
 		p := &pola{re: re, mudah: polaMudah[s]}
 		if m := polaTetap.FindStringSubmatch(s); m != nil && !samaBesar {
 			p.mudah, p.persis = polaPersis, strings.ReplaceAll(m[1], `\`, "")
@@ -79,8 +99,7 @@ func (p *pola) cari(s string) []int {
 		if s == "" {
 			return nil
 		}
-		_, n := utf8.DecodeRuneInString(s)
-		return []int{0, n}
+		return []int{0, 1}
 	case polaSemua:
 		return []int{0, len(s)}
 	case polaSalin:
@@ -92,13 +111,23 @@ func (p *pola) cari(s string) []int {
 		return []int{0, len(s)}
 	}
 	if p.re != nil {
-		return p.re.FindStringSubmatchIndex(s)
+		t := perByte(s)
+		m := p.re.FindStringSubmatchIndex(t)
+		for i, x := range m {
+			if x > 0 && len(t) > len(s) {
+				m[i] = utf8.RuneCountInString(t[:x])
+			}
+		}
+		return m
 	}
-	m, _ := p.cariSendiri(s)
+	m, habis := p.cariSendiri(s)
+	if habis {
+		panic(errRumit)
+	}
 	return m
 }
 
-// cariSendiri: habis berarti pencariannya dihentikan karena terlalu lama, jadi dianggap tidak cocok seperti di Apache.
+// cariSendiri: habis berarti pencariannya dihentikan karena terlalu lama.
 func (p *pola) cariSendiri(s string) (m []int, habis bool) {
 	c := &pencocok{s: s, grup: make([]int, 2*(p.grup+1)), langkah: maksLangkah}
 	for i := 0; i <= len(s) && c.langkah > 0; i++ {
@@ -149,14 +178,23 @@ func rangkai(l []simpul) simpul {
 
 // ulangHuruf mengulang bagian yang panjangnya selalu satu huruf. cara: 0 serakah, '?' sesedikit mungkin, '+' tanpa mundur.
 func ulangHuruf(h *himpunan, min, maks int, cara byte) simpul {
+	semua := !slices.Contains(h[:], false)
 	return func(c *pencocok, i int, lanjut func(int) bool) bool {
 		cocok := func(n int) bool { return i+n < len(c.s) && h[c.s[i+n]] }
 		n, batas := 0, maks
 		if cara == '?' {
 			batas = min
 		}
+		if semua {
+			if n = len(c.s) - i; n > batas {
+				n = batas
+			}
+		}
 		for n < batas && cocok(n) {
 			n++
+		}
+		if !semua {
+			c.langkah -= n / 16 // memeriksa satu huruf jauh lebih murah daripada satu langkah, tetapi tidak gratis
 		}
 		if n < min {
 			return false
@@ -238,12 +276,13 @@ func tangkap(n int, x simpul) simpul {
 	}
 }
 
-// intip memeriksa teks di depan atau di belakang tanpa memakainya: (?=...), (?!...), (?<=...), dan (?<!...).
-func intip(x simpul, belakang, bukan bool) simpul {
+// intip memeriksa teks di depan atau di belakang tanpa memakainya: (?=...), (?!...), (?<=...), dan (?<!...). lebar adalah panjang isinya,
+// supaya yang di belakang tidak dicari sampai ke awal teks.
+func intip(x simpul, belakang, bukan bool, lebar rentang) simpul {
 	return func(c *pencocok, i int, lanjut func(int) bool) bool {
 		lama, ada := slices.Clone(c.grup), false
 		if belakang {
-			for j := i; j >= 0 && !ada && c.boleh(); j-- {
+			for j := i - lebar.dekat; j >= 0 && j >= i-lebar.jauh && !ada && c.boleh(); j-- {
 				ada = x(c, j, func(k int) bool { return k == i })
 			}
 		} else {
@@ -284,8 +323,15 @@ func batasKata(s string, i int) bool {
 
 type bendera struct{ kecil, baris, titik, longgar bool } // (?i), (?m), (?s), dan (?x)
 
+// rentang adalah panjang terpendek dan terpanjang teks yang bisa cocok dengan satu bagian pola.
+type rentang struct{ dekat, jauh int }
+
+func tambahPanjang(a, b int) int { return min(a+b, tanpaBatas) }
+func kaliPanjang(a, b int) int   { return min(a*b, tanpaBatas) }
+
 type penguraiPola struct {
 	bendera
+	lebar   rentang // panjang bagian yang terakhir dibaca
 	s       string
 	i       int
 	grup    int
@@ -313,16 +359,19 @@ func (p *penguraiPola) sampai(tutup string) (string, error) {
 
 func (p *penguraiPola) pilihan() (simpul, error) {
 	var l []simpul
+	lebar := rentang{dekat: tanpaBatas}
 	for {
 		x, err := p.urutan()
 		if err != nil {
 			return nil, err
 		}
 		l = append(l, x)
+		lebar = rentang{min(lebar.dekat, p.lebar.dekat), max(lebar.jauh, p.lebar.jauh)}
 		if !p.makan("|") {
 			break
 		}
 	}
+	p.lebar = lebar
 	if len(l) == 1 {
 		return l[0], nil
 	}
@@ -338,6 +387,7 @@ func (p *penguraiPola) pilihan() (simpul, error) {
 
 func (p *penguraiPola) urutan() (simpul, error) {
 	var l []simpul
+	var lebar rentang
 	for {
 		for p.longgar && p.i < len(p.s) && strings.IndexByte(" \t\r\n#", p.s[p.i]) >= 0 {
 			if p.s[p.i] == '#' {
@@ -349,6 +399,7 @@ func (p *penguraiPola) urutan() (simpul, error) {
 			p.i++
 		}
 		if p.i >= len(p.s) || p.s[p.i] == '|' || p.s[p.i] == ')' {
+			p.lebar = lebar
 			return rangkai(l), nil
 		}
 		x, h, err := p.atom()
@@ -359,12 +410,14 @@ func (p *penguraiPola) urutan() (simpul, error) {
 			return nil, err
 		}
 		l = append(l, x)
+		lebar = rentang{tambahPanjang(lebar.dekat, p.lebar.dekat), tambahPanjang(lebar.jauh, p.lebar.jauh)}
 	}
 }
 
 // atom membaca satu bagian pola. h terisi kalau panjangnya selalu satu huruf, supaya perulangannya bisa dikerjakan cepat.
 func (p *penguraiPola) atom() (x simpul, h *himpunan, err error) {
 	c, baris := p.s[p.i], p.baris
+	p.lebar = rentang{}
 	p.i++
 	switch c {
 	case '(':
@@ -397,6 +450,7 @@ func (p *penguraiPola) atom() (x simpul, h *himpunan, err error) {
 	if p.kecil {
 		h.samakan()
 	}
+	p.lebar = rentang{1, 1}
 	return satuHuruf(h), h, nil
 }
 
@@ -436,6 +490,7 @@ func (p *penguraiPola) ulangan(x simpul, h *himpunan) (simpul, error) {
 	if p.i < len(p.s) && strings.IndexByte("*+?", p.s[p.i]) >= 0 {
 		return nil, errors.New("tanda ulangnya berurutan")
 	}
+	p.lebar = rentang{kaliPanjang(p.lebar.dekat, min), kaliPanjang(p.lebar.jauh, maks)}
 	if h != nil {
 		return ulangHuruf(h, min, maks, cara), nil
 	}
@@ -454,6 +509,13 @@ func (p *penguraiPola) kurung() (simpul, error) {
 		}
 		bungkus = func(x simpul) simpul { return tangkap(n, x) }
 	}
+	mengintip := func(belakang, bukan bool) {
+		bungkus = func(x simpul) simpul {
+			isi := p.lebar
+			p.lebar = rentang{}
+			return intip(x, belakang, bukan, isi)
+		}
+	}
 	switch {
 	case !p.makan("?"):
 		kelompok("")
@@ -461,13 +523,13 @@ func (p *penguraiPola) kurung() (simpul, error) {
 	case p.makan(">"):
 		bungkus = sekali
 	case p.makan("="):
-		bungkus = func(x simpul) simpul { return intip(x, false, false) }
+		mengintip(false, false)
 	case p.makan("!"):
-		bungkus = func(x simpul) simpul { return intip(x, false, true) }
+		mengintip(false, true)
 	case p.makan("<="):
-		bungkus = func(x simpul) simpul { return intip(x, true, false) }
+		mengintip(true, false)
 	case p.makan("<!"):
-		bungkus = func(x simpul) simpul { return intip(x, true, true) }
+		mengintip(true, true)
 	case p.makan("#"):
 		_, err := p.sampai(")")
 		return rangkai(nil), err
@@ -537,6 +599,7 @@ func (p *penguraiPola) rujukNama(nama string) (simpul, error) {
 	if n == 0 {
 		return nil, fmt.Errorf("kelompok %s tidak ada", nama)
 	}
+	p.lebar = rentang{0, tanpaBatas}
 	return rujuk(n, p.kecil), nil
 }
 
@@ -554,7 +617,7 @@ func (p *penguraiPola) khusus() (simpul, error) {
 			n = n*10 + int(p.s[p.i]-'0')
 			p.i++
 		}
-		p.rujukan = max(p.rujukan, n)
+		p.rujukan, p.lebar = max(p.rujukan, n), rentang{0, tanpaBatas}
 		return rujuk(n, p.kecil), nil
 	case c == 'k':
 		for _, x := range []string{"<>", "{}", "''"} {
@@ -591,6 +654,7 @@ func (p *penguraiPola) khusus() (simpul, error) {
 			}
 			l = append(l, satuHuruf(h))
 		}
+		p.lebar = rentang{len(isi), len(isi)}
 		return rangkai(l), nil
 	case strings.IndexByte("KRXCpP", c) >= 0:
 		return nil, fmt.Errorf(`\%c belum didukung`, c)

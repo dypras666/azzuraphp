@@ -10,8 +10,8 @@ azzuraphp menjawab pengunjung, mengirim berkas statis, dan menyalakan PHP-FPM. P
 
 1. **Berkas statis** di folder web dikirim langsung.
 2. **Alamat lain** dikerjakan PHP: skrip `.php` yang diminta, atau `index.php` di folder web kalau tidak ada berkasnya. Kalau ada `.htaccess`, aturan di dalamnya diikuti.
-3. **Pekerja PHP** dinyalakan saat ada permintaan dan dihentikan setelah satu menit menganggur. Permintaan yang belum kebagian pekerja antre di azzuraphp.
-4. **Kiriman besar** ditaruh di disk sampai lengkap, baru diserahkan ke PHP. Pengunjung yang sambungannya lambat tidak menahan pekerja.
+3. **Pekerja PHP** dinyalakan saat ada permintaan dan dihentikan setelah satu menit menganggur. Permintaan yang belum kebagian pekerja antre menurut urutan datangnya.
+4. **Kiriman besar** ditaruh di disk sampai lengkap, baru diserahkan ke PHP. Pengunjung yang lambat mengirim tidak menahan pekerja. Unduhan besar yang dibuat PHP tetap memakai satu pekerja selama diunduh.
 
 Yang tidak pernah dikirim ke pengunjung: berkas berawalan titik seperti `.env` dan `.git`, salinan kode seperti `config.php.bak`, dan skrip PHP di folder `vendor`.
 
@@ -55,6 +55,7 @@ Hasilnya dicocokkan dengan Apache 2.4 lewat 100 lebih contoh aturan di [htaccess
 - Perintah yang belum didukung dilewati dan dicatat di log. Perintah yang salah tulis membuat foldernya berstatus 500, sama seperti di Apache.
 - Hanya berkas `.php` yang dijalankan. Akhiran lain yang didaftarkan sebagai PHP, misalnya `.html`, ditutup supaya kodenya tidak terkirim mentah.
 - Tanpa `RewriteRule`, alamat yang tidak ada berkasnya tetap diserahkan ke `index.php`.
+- Pola yang terlalu rumit untuk diperiksa sampai selesai, biasanya karena alamatnya sangat panjang, dijawab dengan status 500. Di Apache pola itu dianggap tidak cocok, sehingga larangannya bisa terlewati.
 
 ## Pasang
 
@@ -81,7 +82,8 @@ Contoh layanan systemd:
 [Service]
 User=toko
 Environment=TZ=Asia/Jakarta
-ExecStart=/usr/local/bin/azzuraphp -port 8080 -memori 256 /srv/toko
+StateDirectory=toko
+ExecStart=/usr/local/bin/azzuraphp -port 8080 -memori 256 -kerja /var/lib/toko /srv/toko
 MemoryMax=256M
 KillMode=mixed
 Restart=always
@@ -105,12 +107,20 @@ Kalau MariaDB atau MySQL ada di mesin yang sama, isi alamat databasenya dengan `
 | `-memori` | `256` | Jatah RAM aplikasinya (MB), untuk menghitung `memory_limit` dan OPcache |
 | `-unggah` | `100` | Kiriman terbesar (MB) |
 | `-fpm` | dicari di `PATH` dan `/usr/sbin` | Program PHP-FPM |
-| `-kerja` | folder sementara | Tempat sesi dan unggahan sementara. Isi supaya sesi tidak hilang saat dimulai ulang |
+| `-kerja` | folder sementara di `/tmp` | Tempat sesi dan unggahan sementara. Isi supaya sesi tidak hilang saat dimulai ulang, dan supaya unggahan besar tidak memakan RAM di sistem yang `/tmp`-nya ada di RAM |
 | `-d nama=nilai` | | Setelan php.ini tambahan, boleh diulang |
 
 Setelan PHP juga bisa ditulis di berkas `.user.ini` di folder webnya.
 
-Satu permintaan paling banyak membawa 32 KB alamat, kuki, dan kepala lain. Kalau semua pekerja sibuk, 256 permintaan berikutnya antre paling lama satu menit.
+Batas lain yang sudah tetap:
+
+- Satu permintaan membawa paling banyak 32 KB alamat, kuki, dan kepala lain.
+- Kalau semua pekerja sibuk, 256 permintaan berikutnya antre paling lama satu menit.
+- Satu permintaan PHP berjalan paling lama lima menit, termasuk waktu mengirim jawabannya.
+- Kiriman diputus kalau berhenti mengalir selama satu menit.
+- Sambungan yang terbuka bersamaan paling banyak dua kali angka `-memori`, misalnya 512 untuk 256 MB. Kalau penuh, yang sedang menganggur diputus lebih dulu.
+
+Folder webnya sebaiknya ada di penyimpanan mesin itu sendiri. Kalau ada di NAS atau disk yang tidur, semua pengunjung ikut menunggu sampai disknya menjawab.
 
 Di belakang Cloudflare Tunnel, alamat pengunjung dan HTTPS dibaca dari `CF-Connecting-IP` dan `X-Forwarded-Proto`. Keduanya hanya dipercaya kalau datang dari mesin yang sama.
 

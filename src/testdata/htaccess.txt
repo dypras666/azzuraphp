@@ -2802,3 +2802,144 @@ Header always set X-B 1
 /simpan.php | <Cache-Control
 	200 php /simpan.php | Cache-Control: no-store
 	apache 200 php /simpan.php | Cache-Control: no-store & max-age=60  # larangan menyimpan dari PHP tidak ditimpa
+
+=== Umur di jawaban 304
+index.html a.css
+--- .htaccess
+ExpiresActive on
+ExpiresDefault "access plus 1 month"
+ExpiresByType text/html "access plus 0 seconds"
+ExpiresByType text/css "access plus 1 year"
+--- minta
+/index.html | If-None-Match: * | <Cache-Control
+	304 | Cache-Control: max-age=0
+/a.css | If-None-Match: * | <Cache-Control
+	304 | Cache-Control: max-age=31536000
+
+=== Sandi dari berkas lain sesudah dialihkan
+index.php
+--- sandi/satu
+siti:{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=
+--- sandi/dua
+tamu:{SHA}jv2G+3ilalFF7Xc53LAMeFgcU3U=
+--- .htaccess
+AuthType Basic
+AuthName A
+AuthUserFile "{web}/sandi/satu"
+Require valid-user
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule . /index.php [L]
+--- tamu/.htaccess
+AuthUserFile "{web}/sandi/dua"
+--- minta
+/tamu/x?p=1 | Authorization: Basic dGFtdTp0
+	401
+/?p=1 | Authorization: Basic dGFtdTp0
+	401
+/x?p=1 | Authorization: Basic c2l0aTp0ZXN0 | $REMOTE_USER | $REDIRECT_REMOTE_USER
+	200 php /index.php ? p=1 | REMOTE_USER=siti | REDIRECT_REMOTE_USER=siti
+
+=== Nama pengguna sesudah dialihkan ke folder terbuka
+index.php
+--- sandi/satu
+siti:{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=
+--- .htaccess
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule . /index.php [L]
+--- admin/.htaccess
+AuthType Basic
+AuthName A
+AuthUserFile "{web}/sandi/satu"
+Require valid-user
+--- minta
+/admin/x
+	401
+/admin/x | Authorization: Basic c2l0aTp0ZXN0 | $REMOTE_USER | $REDIRECT_REMOTE_USER
+	200 php /index.php | REMOTE_USER=(tidak ada) | REDIRECT_REMOTE_USER=siti
+
+=== Halaman depan yang ditolak
+index.php kunci/index.php masuk/index.php dua/index.php dua/index.html
+--- sandi/satu
+siti:{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=
+--- kunci/.htaccess
+<Files index.php>
+Require all denied
+</Files>
+--- masuk/.htaccess
+<Files index.php>
+AuthType Basic
+AuthName A
+AuthUserFile "{web}/sandi/satu"
+Require valid-user
+</Files>
+--- dua/.htaccess
+DirectoryIndex index.php index.html
+<Files index.php>
+Require all denied
+</Files>
+--- minta
+/kunci/
+	403
+/masuk/
+	401
+/masuk/ | Authorization: Basic c2l0aTp0ZXN0
+	200 php /masuk/index.php
+/dua/
+	200 berkas dua/index.html
+
+=== AuthMerging
+a/b/x.txt a/c/x.txt
+--- a/.htaccess
+AuthType Basic
+AuthName A
+AuthUserFile "{web}/sandi"
+Require valid-user
+--- a/b/.htaccess
+AuthMerging And
+Require all granted
+--- a/c/.htaccess
+AuthMerging Off
+Require all granted
+--- minta
+/a/b/x.txt
+	403
+	apache 401  # AuthMerging belum didukung, jadi foldernya ditutup
+/a/c/x.txt
+	200 berkas a/c/x.txt
+
+=== Huruf di luar ASCII
+index.php
+--- .htaccess
+RewriteEngine On
+RewriteRule ^satu/[\x80-\xff] - [F]
+RewriteRule ^dua/\xc3\xa9$ - [F]
+RewriteRule ^tiga/é$ - [F]
+RewriteRule ^empat/.$ - [F]
+RewriteRule ^lima/..$ - [F]
+RewriteRule ^enam/[^a-z]{2}$ - [F]
+RewriteRule ^tujuh/É$ - [F,NC]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule . /index.php [L]
+--- minta
+/satu/a
+	200 php /index.php
+/satu/%C3%A9
+	403
+/dua/%C3%A9
+	403
+/tiga/%C3%A9
+	403
+/empat/a
+	403
+/empat/%C3%A9
+	200 php /index.php
+/lima/%C3%A9
+	403
+/enam/%C3%A9
+	403
+/tujuh/%C3%89
+	403
+/tujuh/%C3%A9
+	200 php /index.php

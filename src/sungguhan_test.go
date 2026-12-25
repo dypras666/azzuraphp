@@ -3,12 +3,15 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
+	"crypto/md5"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -20,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -81,6 +85,20 @@ case '/boros':
 case '/mati':
 	posix_kill(posix_getpid(), 9);
 	break;
+case '/gema': // tiap jawaban memuat tanda permintaannya
+	['t' => $tanda, 'n' => $baris, 'lalu' => $lalu] = $_GET;
+	$isi = $lalu === 'abai' ? '' : file_get_contents('php://input');
+	header("X-Uji: $tanda");
+	echo "$tanda ", strlen($isi), ' ', md5($isi), "\n", str_repeat("$tanda\n", (int) $baris);
+	if ($lalu === 'susul') {
+		fastcgi_finish_request();
+		usleep(10000);
+		echo "sisa $tanda"; flush();
+	} elseif ($lalu === 'mati') {
+		while (ob_get_level()) ob_end_flush();
+		flush(); posix_kill(posix_getpid(), 9);
+	}
+	break;
 default:
 	echo 'depan ', $_SERVER['REQUEST_URI'];
 }
@@ -135,6 +153,11 @@ func nyalakan(t *testing.T, pilihan ...string) *jalan {
 		case <-j.mati:
 		case <-time.After(3 * time.Second):
 			_ = j.Process.Kill()
+		}
+		for _, x := range []string{"DATA RACE", "galat di dalam program"} {
+			if strings.Contains(j.log.String(), x) {
+				t.Error(x)
+			}
 		}
 		if t.Failed() {
 			t.Log("catatan azzuraphp:\n" + j.log.String())
@@ -305,6 +328,178 @@ func TestGantiPekerjaSungguhan(t *testing.T) {
 	}
 	if len(pekerja) != 2 {
 		t.Errorf("dikerjakan oleh %v, harusnya dua pekerja bergantian", pekerja)
+	}
+}
+
+// TestCampurSungguhan: macam-macam permintaan datang berbarengan, termasuk yang diputus di tengah jalan. Tiap jawaban memuat tanda
+// permintaannya, jadi ketahuan kalau ada yang tertukar atau tercampur. Lamanya bisa disebut di variabel UJI_LAMA.
+func TestCampurSungguhan(t *testing.T) {
+	t.Parallel()
+	lama, err := time.ParseDuration(cmp.Or(os.Getenv("UJI_LAMA"), "3s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		utuh     = iota
+		sebentar // pergi setelah membaca sedikit
+		langsung // pergi sebelum dijawab
+		separuh  // pergi sebelum kirimannya lengkap
+	)
+	semua := []struct {
+		metode string
+		baris  int // paling banyak
+		isi    int // paling banyak, dalam byte
+		potong bool
+		lalu   string
+		pergi  int
+	}{
+		{"GET", 40, 0, false, "", utuh},
+		{"GET", 40, 0, false, "", utuh},
+		{"GET", 40, 0, false, "", utuh},
+		{"GET", 40_000, 0, false, "", utuh},
+		{"HEAD", 40, 0, false, "", utuh},
+		{"POST", 40, 3 << 10, false, "", utuh},
+		{"POST", 4_000, 60 << 10, false, "", utuh},
+		{"POST", 40, 300 << 10, false, "", utuh}, // lewat disk
+		{"POST", 40, 100 << 10, true, "", utuh},
+		{"POST", 40, 100 << 10, false, "abai", utuh},
+		{"POST", 40, 3 << 10, false, "susul", utuh},
+		{"GET", 40, 0, false, "susul", utuh},
+		{"GET", 40, 0, false, "mati", utuh},
+		{"GET", 40_000, 0, false, "mati", utuh},
+		{"GET", 40_000, 0, false, "", sebentar},
+		{"GET", 40, 0, false, "", langsung},
+		{"POST", 40_000, 300 << 10, false, "", langsung},
+		{"POST", 40, 300 << 10, false, "", separuh},
+		{"POST", 40, 100 << 10, true, "", separuh},
+	}
+	j := nyalakan(t, "-pekerja", "4")
+	terbuka := func() int {
+		l, _ := os.ReadDir(fmt.Sprintf("/proc/%d/fd", j.Process.Pid))
+		return len(l)
+	}
+	awal, sampai := terbuka(), time.Now().Add(lama)
+	var cocok, putus atomic.Int64
+	var g sync.WaitGroup
+	for p := range 24 {
+		g.Go(func() {
+			acak := rand.New(rand.NewPCG(uint64(p), uint64(lama)))
+			for n := 0; time.Now().Before(sampai); {
+				c, err := net.Dial("tcp", strings.TrimPrefix(j.alamat, "http://"))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				b := bufio.NewReader(c)
+				for lagi := true; lagi && time.Now().Before(sampai); {
+					// Sampai tiga permintaan dikirim sekaligus tanpa menunggu jawabannya. Yang diputus selalu terakhir.
+					var kirim []byte
+					var mau []func() bool
+					for i := 1 + acak.IntN(3); i > 0 && lagi; i-- {
+						x := semua[acak.IntN(len(semua))]
+						tanda, isi := fmt.Sprintf("p%d-%d", p, n), make([]byte, acak.IntN(x.isi+1))
+						for i := range isi {
+							isi[i] = byte(acak.Uint32())
+						}
+						n++
+						baris := acak.IntN(x.baris + 1)
+						kirim = fmt.Appendf(kirim, "%s /gema?t=%s&n=%d&lalu=%s HTTP/1.1\r\nHost: uji\r\nContent-Type: application/octet-stream\r\n", x.metode, tanda, baris, x.lalu)
+						mulai := len(kirim)
+						switch {
+						case x.potong:
+							kirim = append(kirim, "Transfer-Encoding: chunked\r\n\r\n"...)
+							for sisa := isi; len(sisa) > 0; {
+								m := 1 + acak.IntN(len(sisa))
+								kirim, sisa = append(append(fmt.Appendf(kirim, "%x\r\n", m), sisa[:m]...), "\r\n"...), sisa[m:]
+							}
+							kirim = append(kirim, "0\r\n\r\n"...)
+						case x.metode == "POST":
+							kirim = append(fmt.Appendf(kirim, "Content-Length: %d\r\n\r\n", len(isi)), isi...)
+						default:
+							kirim = append(kirim, "\r\n"...)
+						}
+						if x.lalu == "abai" {
+							isi = nil
+						}
+						harus := fmt.Sprintf("%s %d %x\n", tanda, len(isi), md5.Sum(isi)) + strings.Repeat(tanda+"\n", baris)
+						if x.metode == "HEAD" {
+							harus = ""
+						}
+						switch lagi = x.pergi == utuh; x.pergi {
+						case separuh:
+							kirim = kirim[:mulai+acak.IntN(len(kirim)-mulai)]
+							continue
+						case langsung:
+							continue
+						}
+						mau = append(mau, func() bool {
+							r, err := http.ReadResponse(b, &http.Request{Method: x.metode})
+							if err != nil {
+								t.Errorf("%s: %v", tanda, err)
+								return false
+							}
+							if x.pergi == sebentar {
+								dapat := make([]byte, acak.IntN(5_000))
+								m, _ := io.ReadFull(r.Body, dapat)
+								if r.Header.Get("X-Uji") != tanda || !strings.HasPrefix(harus, string(dapat[:m])) {
+									t.Errorf("%s: tertukar: %.200q", tanda, dapat[:m])
+								}
+								return false
+							}
+							dapat, err := io.ReadAll(r.Body)
+							switch {
+							case r.StatusCode == 200 && err == nil && r.Header.Get("X-Uji") == tanda && string(dapat) == harus:
+								cocok.Add(1)
+								return !r.Close
+							case x.lalu != "mati":
+							case r.StatusCode == 502 && string(dapat) == "PHP berhenti sebelum menjawab.\n":
+								return !r.Close
+							case r.StatusCode == 200 && err != nil && r.Header.Get("X-Uji") == tanda && strings.HasPrefix(harus, string(dapat)):
+								return false
+							}
+							t.Errorf("%s %+v: %d %v %v, %d byte dari %d: %.200q", tanda, x, r.StatusCode, err, r.Header, len(dapat), len(harus), dapat)
+							return false
+						})
+					}
+					_ = c.SetDeadline(time.Now().Add(30 * time.Second))
+					terkirim := make(chan struct{})
+					go func() { defer close(terkirim); _, _ = c.Write(kirim) }()
+					for _, baca := range mau {
+						if !baca() {
+							lagi = false
+							break
+						}
+					}
+					if !lagi {
+						putus.Add(1)
+						if acak.IntN(2) == 0 {
+							_ = c.(*net.TCPConn).SetLinger(0) // diputus paksa, bukan ditutup baik-baik
+						}
+						if len(mau) > 0 || acak.IntN(2) == 0 {
+							_ = c.SetWriteDeadline(time.Now().Add(time.Duration(acak.IntN(30)) * time.Millisecond))
+						}
+					}
+					<-terkirim
+				}
+				_ = c.Close()
+			}
+		})
+	}
+	g.Wait()
+	t.Logf("%d jawaban cocok, %d sambungan diputus", cocok.Load(), putus.Load())
+	if cocok.Load() < 100 || putus.Load() < 20 {
+		t.Error("terlalu sedikit yang sempat diuji")
+	}
+	// Semuanya ditutup lagi, kecuali sambungan ke empat pekerja.
+	for mulai := time.Now(); terbuka() > awal+4; time.Sleep(50 * time.Millisecond) {
+		if time.Since(mulai) > 5*time.Second {
+			t.Fatalf("%d berkas dan soket masih terbuka, tadinya %d", terbuka(), awal)
+		}
+	}
+	for range 8 {
+		if kode, isi := j.isi(t, "/"); kode != 200 || isi != "depan /" {
+			t.Errorf("%d %q", kode, isi)
+		}
 	}
 }
 

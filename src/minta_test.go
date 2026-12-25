@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -119,6 +120,7 @@ func TestPermintaanMeragukan(t *testing.T) {
 		{"POST /a.txt HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", 400},
 		{"POST /a.txt HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n", 501},
 		{"POST /a.txt HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: xchunked\r\n\r\n0\r\n\r\n", 501},
+		{"POST /a.txt HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chun\u212aed\r\n\r\n0\r\n\r\n", 501}, // huruf K dari Unicode
 		{"POST /a.txt HTTP/1.0\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", 400},
 		{"POST /a.txt HTTP/1.1\r\nHost: a\r\nExpect: lain\r\n\r\n", 417},
 		{"GET /" + strings.Repeat(besar, 40) + " HTTP/1.1\r\nHost: a\r\n\r\n", 431},
@@ -191,9 +193,6 @@ func TestSambungan(t *testing.T) {
 	kirim("POST /a.txt HTTP/1.1\r\nHost: a\r\nContent-Length: ", fmt.Sprint(len(a)), "\r\n\r\n", a, a)
 	cek("POST", 405, "Alamat ini hanya bisa dibaca.\n")
 	cek("GET", 200, isiA)
-	kirim("POST /a.txt HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n", fmt.Sprintf("%x\r\n%s\r\n0\r\n\r\n", len(a), a), a)
-	cek("POST", 405, "Alamat ini hanya bisa dibaca.\n")
-	cek("GET", 200, isiA)
 
 	// Pengunjung yang menunggu izin baru mengirim isinya setelah diizinkan.
 	kirim("POST /i HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n")
@@ -241,6 +240,7 @@ func TestSambunganPutus(t *testing.T) {
 		{"HTTP/1.0 yang panjangnya tidak diketahui", "GET /panjang HTTP/1.0\r\nConnection: keep-alive\r\n\r\n", 200, strings.Repeat("x", 100_000)},
 		{"izin yang tidak pernah diberikan", "POST /a.txt HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n", 405, "Alamat ini hanya bisa dibaca.\n"},
 		{"kiriman yang terlalu banyak untuk dibuang", "POST /a.txt HTTP/1.1\r\nHost: a\r\nContent-Length: 1000000\r\n\r\nabc", 405, "Alamat ini hanya bisa dibaca.\n"},
+		{"kiriman berpotongan yang tidak dibaca", "POST /a.txt HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n26\r\nGET /a.txt HTTP/1.1\r\nHost: menyusup\r\n\r\n\r\n0\r\n\r\nGET /a.txt HTTP/1.1\r\nHost: a\r\n\r\n", 405, "Alamat ini hanya bisa dibaca.\n"},
 		{"potongan yang salah", "POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabcd\r\n0\r\n\r\n", 400, "Kiriman terputus.\n"},
 		{"potongan dengan baris yang salah", "POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3\nabc\r\n0\r\n\r\n", 400, "Kiriman terputus.\n"},
 		{"potongan bertanda", "POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n+3\r\nabc\r\n0\r\n\r\n", 400, "Kiriman terputus.\n"},
@@ -251,7 +251,7 @@ func TestSambunganPutus(t *testing.T) {
 	} {
 		c := sambungMentah(t, u)
 		_, _ = c.Write([]byte(x.teks))
-		if r := c.jawab(t, "GET"); r.StatusCode != x.kode || isiJawaban(r) != x.isi {
+		if r := c.jawab(t, "GET"); r.StatusCode != x.kode || isiJawaban(r) != x.isi || !r.Close && !strings.HasPrefix(x.nama, "PHP") {
 			t.Errorf("%s: %+v", x.nama, r)
 		}
 		c.tutup(t)
@@ -276,6 +276,107 @@ func TestSambunganPutus(t *testing.T) {
 		if r := c.jawab(t, "GET"); r.Proto != "HTTP/1.0" || r.Header.Get("Connection") != "keep-alive" || isiJawaban(r) != "isi web/a.txt" {
 			t.Errorf("%+v", r)
 		}
+	}
+}
+
+// TestKirimanLambat: yang terus mengalir tetap diterima walaupun lama, sedangkan yang sengaja menetes diputus.
+func TestKirimanLambat(t *testing.T) {
+	defer func(x time.Duration) { lamaKiriman = x }(lamaKiriman)
+	lamaKiriman = 600 * time.Millisecond
+	s, _ := situsUji(t, 1, "web/index.php")
+	s.tiruFPM(t, func(w http.ResponseWriter, r *http.Request) {
+		n, err := io.Copy(io.Discard, r.Body)
+		fmt.Fprint(w, n, err)
+	})
+	u := s.buka(t)
+	for _, x := range []struct {
+		potong, kode int
+		isi          string
+	}{{16 << 10, 200, "327680 <nil>"}, {10, 400, "Kiriman terputus.\n"}} {
+		c, mulai := sambungMentah(t, u), time.Now()
+		fmt.Fprintf(c.Conn, "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: %d\r\n\r\n", 20*x.potong)
+		go func() {
+			for range 20 {
+				if time.Sleep(60 * time.Millisecond); time.Since(mulai) < 5*time.Second {
+					_, _ = c.Conn.Write(make([]byte, x.potong))
+				}
+			}
+		}()
+		if r := c.jawab(t, "POST"); r.StatusCode != x.kode || isiJawaban(r) != x.isi || time.Since(mulai) < lamaKiriman {
+			t.Errorf("%d byte tiap 60 ms: %d setelah %v", x.potong, r.StatusCode, time.Since(mulai))
+		}
+	}
+}
+
+// TestSambunganPenuh: kalau batasnya tercapai, yang menganggur mengalah, dan yang sedang dilayani tidak diputus.
+func TestSambunganPenuh(t *testing.T) {
+	t.Parallel()
+	s, _ := situsUji(t, 1, "web/index.php", "web/a.txt")
+	s.tiruFPM(t, func(w http.ResponseWriter, r *http.Request) { n, _ := io.Copy(io.Discard, r.Body); fmt.Fprint(w, n) })
+	u := s.lewat(t, "", 3)
+	baca := func(c mentah) {
+		t.Helper()
+		_, _ = c.Write([]byte("GET /a.txt HTTP/1.1\r\nHost: a\r\n\r\n"))
+		if r := c.jawab(t, "GET"); r.StatusCode != 200 {
+			t.Errorf("%+v", r)
+		}
+	}
+	for range 10 { // masing-masing dibiarkan terbuka sesudah dijawab
+		baca(sambungMentah(t, u))
+	}
+	var sibuk []mentah
+	for range 3 {
+		c := sambungMentah(t, u)
+		_, _ = c.Write([]byte("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n\r\nab"))
+		sibuk = append(sibuk, c)
+	}
+	time.Sleep(300 * time.Millisecond) // semuanya sudah diterima, dan yang menganggur sudah diputus
+	baru, dapat := sambungMentah(t, u), make(chan bool)
+	go func() { baca(baru); close(dapat) }()
+	select {
+	case <-dapat:
+		t.Error("batasnya dilewati")
+	case <-time.After(200 * time.Millisecond):
+	}
+	for _, c := range sibuk {
+		_, _ = c.Write([]byte("cd"))
+		if r := c.jawab(t, "POST"); r.StatusCode != 200 || isiJawaban(r) != "4" {
+			t.Errorf("%+v", r)
+		}
+	}
+	<-dapat
+}
+
+// TestRAMSambungan: kiriman yang berhenti di tengah jalan tidak menahan banyak RAM, sebanyak apa pun sambungannya.
+func TestRAMSambungan(t *testing.T) {
+	s, _ := situsUji(t, 1, "web/index.php")
+	u := s.buka(t)
+	ukur := func() int64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc + m.StackInuse)
+	}
+	const banyak = 100
+	kepala := "POST / HTTP/1.1\r\nHost: a\r\nCookie: " + strings.Repeat("a", 20<<10) + "\r\nContent-Length: %d\r\n\r\n"
+	for _, x := range []struct{ panjang, kirim, maks int }{{65_000, 64_000, 160 << 10}, {1_000_000, 100_000, 120 << 10}} {
+		awal := ukur()
+		var l []mentah
+		for range banyak {
+			c := sambungMentah(t, u)
+			_, _ = io.WriteString(c.Conn, fmt.Sprintf(kepala, x.panjang)+strings.Repeat("x", x.kirim))
+			l = append(l, c)
+		}
+		time.Sleep(500 * time.Millisecond)
+		n := int((ukur() - awal) / banyak)
+		if t.Logf("%d dari %d byte: %d KB untuk satu sambungan", x.kirim, x.panjang, n>>10); n > x.maks {
+			t.Errorf("harusnya paling banyak %d KB", x.maks>>10)
+		}
+		for _, c := range l {
+			_ = c.Close()
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 

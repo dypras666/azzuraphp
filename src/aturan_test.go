@@ -88,10 +88,25 @@ func TestCatatanHt(t *testing.T) {
 
 	// Yang tidak bisa dibaca menutup foldernya, karena isinya mungkin melindungi sesuatu.
 	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
-		s, _ := situsUji(t, 1, "web/x.txt", "web/.htaccess")
-		_ = os.Chmod(filepath.Join(s.folder, ".htaccess"), 0)
-		if r, _ := minta(t, "GET", s.buka(t)+"/x.txt", nil); r.StatusCode != 500 {
-			t.Errorf(".htaccess yang tidak bisa dibaca: %d", r.StatusCode)
+		s, log := situsUji(t, 1, "web/x.txt")
+		h, u := filepath.Join(s.folder, ".htaccess"), s.buka(t)
+		tulisBerkas(t, h, "Header set X-A b")
+		for _, x := range []struct {
+			mode os.FileMode
+			kode int
+		}{{0, 500}, {0, 500}, {0o644, 200}} { // waktu ubahnya tetap sama
+			_ = os.Chmod(h, x.mode)
+			s.kunci.Lock()
+			for _, c := range s.catatanHt {
+				c.dicek = time.Time{}
+			}
+			s.kunci.Unlock()
+			if r, _ := minta(t, "GET", u+"/x.txt", nil); r.StatusCode != x.kode {
+				t.Errorf(".htaccess dengan izin %v: %d, harusnya %d", x.mode, r.StatusCode, x.kode)
+			}
+		}
+		if n := strings.Count(log.String(), "tidak bisa dibaca"); n != 1 {
+			t.Errorf("dicatat %d kali: %s", n, log)
 		}
 	}
 
@@ -101,6 +116,27 @@ func TestCatatanHt(t *testing.T) {
 	}
 	if n := len(s.catatanHt); n > 2 {
 		t.Errorf("%d folder yang tidak ada ikut dicatat", n)
+	}
+}
+
+// TestPolaRumit: pola yang tidak selesai diperiksa membuat permintaannya ditolak, bukan dianggap tidak cocok.
+func TestPolaRumit(t *testing.T) {
+	t.Parallel()
+	s, log := situsUji(t, 1, "web/tolak/a.txt", "web/ubah/a.txt")
+	tulisBerkas(t, s.folder+"/tolak/.htaccess", "RewriteEngine On\nRewriteCond %{QUERY_STRING} ^(?!z)(a+)+$\nRewriteRule ^ - [F]\n")
+	tulisBerkas(t, s.folder+"/ubah/.htaccess", "Header set X-A "+strings.Repeat("a", 60)+"!\nHeader edit X-A ^(?!z)(a+)+$ b\n")
+	u := s.buka(t)
+	for _, x := range []struct {
+		alamat string
+		kode   int
+	}{{"/tolak/a.txt?aa", 403}, {"/tolak/a.txt?aa!", 200}, {"/tolak/a.txt?" + strings.Repeat("a", 60) + "!", 500}, {"/ubah/a.txt", 500}} {
+		r, isi := minta(t, "GET", u+x.alamat, nil)
+		if r.StatusCode != x.kode || x.kode == 500 && isi != pesanTolak[500]+"\n" {
+			t.Errorf("%s: %d %q, harusnya %d", x.alamat, r.StatusCode, isi, x.kode)
+		}
+	}
+	if x := log.String(); strings.Count(x, "polanya terlalu rumit") != 2 || strings.Contains(x, "galat di dalam program") {
+		t.Error(x)
 	}
 }
 
@@ -201,6 +237,11 @@ func FuzzHtaccess(f *testing.F) {
 		if len(isi) > 2000 || len(jalur) > 200 || len(args) > 200 || !strings.HasPrefix(jalur, "/") || strings.IndexByte(jalur, 0) >= 0 {
 			return
 		}
+		defer func() {
+			if x := recover(); x != nil && x != errRumit {
+				panic(x)
+			}
+		}()
 		s := &situs{folder: folder, log: &strings.Builder{}, catatanHt: map[string]*catatanFolder{}}
 		a := uraiAturan(isi, folder+"/", func(int, string) {})
 		s.catatanHt[""] = &catatanFolder{dicek: time.Now().Add(time.Hour), isi: a}
@@ -227,7 +268,7 @@ func FuzzHtaccess(f *testing.F) {
 		for i := range p.at.kepala {
 			p.at.kepala[i].terapkan(&h, p.env)
 		}
-		p.at.pasangUmur(&h)
+		p.at.pasangUmur(&h, &x)
 	})
 }
 

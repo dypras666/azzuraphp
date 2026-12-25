@@ -9,10 +9,10 @@ import (
 	"net"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -25,13 +25,15 @@ const (
 
 // situs menjawab pengunjung: berkas biasa dikirim langsung, sisanya diteruskan ke PHP-FPM.
 type situs struct {
-	folder     string        // folder web, alamat lengkapnya
-	soket      string        // soket PHP-FPM
-	sementara  string        // tempat kiriman yang besar
-	maksUnggah int64         // satu kiriman
-	pekerja    chan struct{} // satu tempat untuk tiap pekerja PHP
-	antre      atomic.Int32
+	folder     string // folder web, alamat lengkapnya
+	soket      string // soket PHP-FPM
+	sementara  string // tempat kiriman yang besar
+	maksUnggah int64  // satu kiriman
 	log        io.Writer
+
+	pekerja    chan struct{} // satu tempat untuk tiap pekerja PHP
+	kunciAntre sync.Mutex
+	antrean    []chan struct{} // yang menunggu pekerja, menurut urutan datangnya
 
 	kunciBuka sync.Mutex // selama membuka sambungan baru
 	kunciPHP  sync.Mutex
@@ -75,6 +77,10 @@ type tujuan struct {
 	pengguna string
 	asal     *asal
 	sendiri  bool // dijawab azzuraphp sendiri, bukan aplikasinya
+
+	// Dari berkas yang dikirim. Jawaban 304 tidak menyebutnya, padahal umur simpanannya ditentukan dari sini.
+	jenisIsi string
+	ubah     time.Time
 }
 
 // tertutup: yang tidak pernah dikirim ke pengunjung. Berkas berawalan titik biasanya berisi sandi, misalnya .env dan .git.
@@ -164,7 +170,10 @@ func (s *situs) jawab(j *jawaban, r *permintaan) {
 // Pesan untuk pengunjung kalau alamatnya tidak bisa dilayani.
 var pesanTolak = map[int]string{401: "Halaman ini meminta nama dan sandi.", 403: "Halaman ini tidak boleh dibuka.",
 	404: "Tidak ditemukan.", 410: "Halaman ini sudah dihapus.",
-	500: "Aturan di .htaccess tidak bisa dijalankan. Rinciannya ada di log aplikasi."}
+	500: "Aturan di .htaccess tidak bisa dijalankan. Rinciannya ada di log aplikasi.",
+	503: "Halaman ini sedang tidak bisa dibuka, coba lagi sebentar."}
+
+const pesanPenuh = "Server sedang penuh, coba lagi sebentar."
 
 func (s *situs) kirim(j *jawaban, r *permintaan, t *tujuan) {
 	switch {
@@ -208,9 +217,10 @@ func kirimBerkas(j *jawaban, r *permintaan, t *tujuan) {
 	status, dari, panjang := r.bagianBerkas(string(etag), st.ubah, st.besar)
 	h := &j.kepala
 	h.pasang("Etag", string(etag))
+	jenis, bungkus := cmp.Or(t.aturan, &tanpaAturan).jenisBerkas(t.berkas)
+	t.jenisIsi, t.ubah = cmp.Or(t.jenis, jenis), st.ubah.Truncate(time.Second)
 	if status != 304 {
-		jenis, bungkus := cmp.Or(t.aturan, &tanpaAturan).jenisBerkas(t.berkas)
-		h.pasang("Content-Type", cmp.Or(t.jenis, jenis))
+		h.pasang("Content-Type", t.jenisIsi)
 		if bungkus != "" {
 			h.pasang("Content-Encoding", bungkus)
 		}
@@ -372,6 +382,8 @@ func (s *situs) badan(r *permintaan) (x kiriman, err error) {
 	if _, err = x.kolam.WriteTo(x.besar); err != nil {
 		return x, err
 	}
+	kolamIsi.Put(x.kolam) // sisanya langsung ke disk, dan bisa lama datangnya
+	x.kolam = nil
 	n, err := io.Copy(x.besar, isi)
 	if x.panjang += n; err != nil {
 		return x, err
@@ -383,35 +395,69 @@ func (s *situs) badan(r *permintaan) (x kiriman, err error) {
 	return x, err
 }
 
-// tunggu menahan permintaan sampai ada pekerja PHP yang kosong. Yang pengunjungnya sudah pergi dilewati.
+// tunggu menahan permintaan sampai ada pekerja PHP yang kosong. Yang datang lebih dulu dilayani lebih dulu, dan yang pengunjungnya
+// sudah pergi dilewati. Kalau berhasil, tempatnya harus dikembalikan dengan lepas.
 func (s *situs) tunggu(k *sambungan) error {
+	s.kunciAntre.Lock()
 	select {
-	case s.pekerja <- struct{}{}:
+	case s.pekerja <- struct{}{}: // tidak menyerobot, karena selama ada yang menunggu semua tempat selalu terisi
+		s.kunciAntre.Unlock()
 		return nil
 	default:
 	}
-	defer s.antre.Add(-1)
-	if s.antre.Add(1) > maksAntre {
+	if len(s.antrean) >= maksAntre {
+		s.kunciAntre.Unlock()
 		return errors.New("antrean penuh")
 	}
+	giliran := make(chan struct{})
+	s.antrean = append(s.antrean, giliran)
+	s.kunciAntre.Unlock()
+
 	if k.jam == nil {
 		k.jam = time.NewTimer(time.Second)
 	} else {
 		k.jam.Reset(time.Second)
 	}
 	defer k.jam.Stop()
+	err := errSibuk
 	for range maksTunggu / time.Second {
 		select {
-		case s.pekerja <- struct{}{}:
+		case <-giliran:
 			return nil
-		case <-k.jam.C:
-			if k.pergi() {
-				return errPergi
-			}
-			k.jam.Reset(time.Second)
+		case <-k.jam.C: // tempatnya di antrean tidak dilepas selama memeriksa
 		}
+		if k.pergi() {
+			err = errPergi
+			break
+		}
+		k.jam.Reset(time.Second)
 	}
-	return errSibuk
+	s.kunciAntre.Lock()
+	i := slices.Index(s.antrean, giliran)
+	if i >= 0 {
+		s.antrean = slices.Delete(s.antrean, i, i+1)
+	}
+	s.kunciAntre.Unlock()
+	switch {
+	case i >= 0:
+		return err
+	case err == errPergi: // gilirannya tiba tepat saat pengunjungnya pergi
+		s.lepas()
+		return err
+	}
+	return nil
+}
+
+// lepas menyerahkan tempat pekerja ke yang paling lama menunggu, atau mengosongkannya kalau tidak ada.
+func (s *situs) lepas() {
+	s.kunciAntre.Lock()
+	defer s.kunciAntre.Unlock()
+	if len(s.antrean) == 0 {
+		<-s.pekerja
+		return
+	}
+	close(s.antrean[0])
+	s.antrean = slices.Delete(s.antrean, 0, 1)
 }
 
 func (s *situs) jalankan(j *jawaban, r *permintaan, t *tujuan) {
@@ -434,21 +480,23 @@ func (s *situs) jalankan(j *jawaban, r *permintaan, t *tujuan) {
 	}
 	if err := s.tunggu(r.k); err != nil {
 		j.kepala.pasang("Retry-After", "5")
-		gagal(503, "Server sedang penuh, coba lagi sebentar.", "%v", err)
+		gagal(503, pesanPenuh, "%v", err)
 		return
 	}
-	defer func() { <-s.pekerja }()
+	defer s.lepas()
 	t.php = s.setelanPHP(r, cmp.Or(t.aturan, &tanpaAturan).php)
 	c, err := s.sambungPHP(r)
 	if err == errSibuk {
 		j.kepala.pasang("Retry-After", "5")
-		gagal(503, "Server sedang penuh, coba lagi sebentar.", "%v", err)
+		gagal(503, pesanPenuh, "%v", err)
 		return
 	} else if err != nil {
 		gagal(502, "PHP sedang tidak bisa dihubungi.", "PHP tidak bisa dihubungi: %v", err)
 		return
 	}
-	simpan := c.ulang && isi.besar == nil
+	// Sambungan yang membawa isi tidak dipakai lagi. Di PHP-FPM yang terbit sebelum 19 November 2026, isi yang tidak dibaca skripnya
+	// sampai habis dikira permintaan baru, sehingga pengunjung bisa menjalankan kodenya sendiri (CVE-2026-129289).
+	simpan := c.ulang && isi.panjang == 0
 	baik := false
 	defer func() { s.kembalikanPHP(c, baik) }()
 

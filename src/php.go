@@ -143,6 +143,10 @@ func (s *setelan) jalankan() error {
 		return err
 	}
 	defer os.RemoveAll(sementara)
+	if f, err := os.Open(sementara); err == nil {
+		defer f.Close()
+		kunciFolder(f)
+	}
 	kerja, soket, atur := cmp.Or(s.kerja, sementara), sementara+"/fpm.sock", sementara+"/fpm.conf"
 	for _, d := range []string{"tmp", "sesi"} {
 		if err := os.MkdirAll(filepath.Join(kerja, d), 0o700); err != nil {
@@ -190,6 +194,7 @@ func (s *setelan) jalankan() error {
 	debug.SetGCPercent(50)
 	runtime.GOMAXPROCS(intiPelayan(s.pekerja, runtime.GOMAXPROCS(0), os.Getenv("GOMAXPROCS") != ""))
 	pelayan := buatPelayan(situs, pintu)
+	pelayan.maks = 2 * s.memori // satu sambungan memakan paling banyak 150 KB, jadi semuanya tidak sampai sepertiga jatahnya
 	gagal := make(chan error, 1)
 	go func() { gagal <- pelayan.layani() }()
 	log.Printf("azzuraphp %s melayani %s di port %d", Versi, s.web, s.port)
