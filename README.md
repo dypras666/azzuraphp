@@ -68,6 +68,8 @@ sha256sum --check --ignore-missing SHA256SUMS
 sudo install -m 755 azzuraphp-linux-arm64 /usr/local/bin/azzuraphp
 ```
 
+Sebaiknya pakai PHP yang terbit sejak 19 November 2026, yaitu mulai 8.2.36, 8.3.37, 8.4.28, atau 8.5.13. Versi sebelumnya rentan CVE-2026-129289, jadi setiap permintaan yang membawa kiriman memakai sambungan baru ke PHP. Itu aman, tetapi CPU-nya lebih banyak.
+
 ## Menjalankan
 
 ```sh
