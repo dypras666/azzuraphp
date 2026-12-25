@@ -45,7 +45,11 @@ const (
 // tidak cocok, aturan yang melarang sesuatu bisa dilewati dengan alamat yang sengaja dipanjangkan.
 var errRumit = errors.New("polanya terlalu rumit untuk teks sepanjang ini")
 
-// perByte menjadikan tiap byte di atas 0x7f satu huruf. Apache mencocokkan per byte, sedangkan pustaka Go per huruf UTF-8.
+// hurufLuar adalah letak byte di atas 0x7f di pustaka Go. U+E080 sampai U+E0FF tidak punya huruf besar dan kecil, jadi [NC] hanya
+// menyamakan A sampai Z, sama seperti di Apache.
+const hurufLuar = 0xe000
+
+// perByte menjadikan tiap byte satu huruf. Apache mencocokkan per byte, sedangkan pustaka Go per huruf UTF-8.
 func perByte(s string) string {
 	i := 0
 	for i < len(s) && s[i] < utf8.RuneSelf {
@@ -54,19 +58,65 @@ func perByte(s string) string {
 	if i == len(s) {
 		return s
 	}
-	b := append(make([]byte, 0, 2*len(s)), s[:i]...)
+	b := append(make([]byte, 0, 3*len(s)), s[:i]...)
 	for ; i < len(s); i++ {
-		b = utf8.AppendRune(b, rune(s[i]))
+		b = utf8.AppendRune(b, hurufGo(int(s[i])))
 	}
 	return string(b)
 }
 
-// polaLuar mengenali pola yang menyebut huruf di luar ASCII.
-var polaLuar = regexp.MustCompile(`[^\x00-\x7f]|\\x\{?0*[89A-Fa-f][0-9A-Fa-f]|\\[23][0-7][0-7]`)
+func hurufGo(b int) rune {
+	if b < utf8.RuneSelf {
+		return rune(b)
+	}
+	return hurufLuar + rune(b)
+}
+
+var (
+	polaRujuk = regexp.MustCompile(`\\[1-9][0-9]`)
+	polaBeda  = regexp.MustCompile(`^\\(?:[sSvVhHNpPx]|[23][0-7][0-7])`) // artinya lain di pustaka Go
+)
+
+// untukGo menulis ulang pola ala Perl supaya artinya sama di pustaka Go. Di sana misalnya tab tegak bukan spasi, dan [\x7f-\xff]
+// dengan [NC] ikut mencakup k dan s.
+func untukGo(s string) (string, error) {
+	var b strings.Builder
+	for p := (&penguraiPola{s: s}); p.i < len(s); {
+		var h *himpunan
+		var err error
+		awal, satu, bukan := p.i, -1, false
+		switch {
+		case p.makan("["):
+			h, bukan, err = p.isiKelas()
+		case polaBeda.MatchString(s[p.i:]):
+			p.i++
+			h, satu, err = p.lolos()
+		case p.makan(`\Q`): // sampai \E semuanya huruf biasa
+			if _, err := p.sampai(`\E`); err != nil {
+				p.i = len(s)
+			}
+		case s[p.i] == '\\':
+			p.i = min(p.i+2, len(s))
+		default:
+			p.i++
+		}
+		switch {
+		case err != nil:
+			return "", err
+		case satu >= 0:
+			fmt.Fprintf(&b, `\x{%x}`, hurufGo(satu))
+		case h != nil:
+			h.tulis(&b, bukan)
+		default:
+			b.WriteString(perByte(s[awal:p.i]))
+		}
+	}
+	return b.String(), nil
+}
 
 // buatPola menyiapkan satu regex. samaBesar: huruf besar dan kecil dianggap sama.
 func buatPola(s string, samaBesar bool) (*pola, error) {
-	if (samaBesar || strings.Contains(s, "(?")) && polaLuar.MatchString(s) { // pustaka Go ikut menyamakan \xc3 dengan \xe3, Apache tidak
+	if strings.Count(s, "(") > 9 && polaRujuk.MatchString(s) { // \10 di pustaka Go selalu angka oktal
 		if p, err := uraiPola(s, samaBesar); err == nil {
 			return p, nil
 		}
@@ -75,14 +125,19 @@ func buatPola(s string, samaBesar bool) (*pola, error) {
 	if samaBesar {
 		awal = "(?is)"
 	}
-	if re, err := regexp.Compile(awal + perByte(s)); err == nil {
-		p := &pola{re: re, mudah: polaMudah[s]}
-		if m := polaTetap.FindStringSubmatch(s); m != nil && !samaBesar {
-			p.mudah, p.persis = polaPersis, strings.ReplaceAll(m[1], `\`, "")
-		}
-		return p, nil
+	x, err := untukGo(s)
+	if err != nil {
+		return uraiPola(s, samaBesar)
 	}
-	return uraiPola(s, samaBesar)
+	re, err := regexp.Compile(awal + x)
+	if err != nil {
+		return uraiPola(s, samaBesar)
+	}
+	p := &pola{re: re, mudah: polaMudah[s]}
+	if m := polaTetap.FindStringSubmatch(s); m != nil && !samaBesar {
+		p.mudah, p.persis = polaPersis, strings.ReplaceAll(m[1], `\`, "")
+	}
+	return p, nil
 }
 
 func uraiPola(s string, samaBesar bool) (*pola, error) {
@@ -132,7 +187,7 @@ func (p *pola) ganti(s, nilai string, semua bool) string {
 	return b.String()
 }
 
-// cariDi: t adalah perByte(s), dan jatah adalah sisa langkah pencocok sendiri.
+// cariDi: t adalah hasil perByte, dan jatah adalah sisa langkah pencocok sendiri.
 func (p *pola) cariDi(s, t string, jatah *int) []int {
 	switch p.mudah {
 	case polaAwal:
@@ -741,7 +796,7 @@ func (p *penguraiPola) khusus() (simpul, error) {
 		}
 		p.lebar = rentang{len(isi), len(isi)}
 		return rangkai(l), nil
-	case strings.IndexByte("KRXCpPcgo", c) >= 0:
+	case strings.IndexByte("KRXCcgo", c) >= 0:
 		return nil, fmt.Errorf(`\%c belum didukung`, c)
 	}
 	p.i--
@@ -767,9 +822,9 @@ func (p *penguraiPola) lolos() (h *himpunan, satu int, err error) {
 			case 's':
 				h[x] = b == ' ' || b >= '\t' && b <= '\r'
 			case 'h':
-				h[x] = b == ' ' || b == '\t'
+				h[x] = b == ' ' || b == '\t' || b == 0xa0
 			case 'v':
-				h[x] = b >= '\n' && b <= '\r'
+				h[x] = b >= '\n' && b <= '\r' || b == 0x85
 			case 'n':
 				h[x] = b == '\n'
 			}
@@ -781,6 +836,21 @@ func (p *penguraiPola) lolos() (h *himpunan, satu int, err error) {
 	}
 	satu = int(c)
 	switch c {
+	case 'p', 'P': // tiap byte dibaca sebagai huruf Latin-1
+		nama := p.s[p.i:min(p.i+1, len(p.s))]
+		if p.i += len(nama); nama == "{" {
+			if nama, err = p.sampai("}"); err != nil {
+				return nil, 0, err
+			}
+		}
+		re, err := regexp.Compile(`^\` + string(c) + "{" + strings.Replace(nama, "L&", "LC", 1) + "}")
+		if err != nil {
+			return nil, 0, fmt.Errorf(`\%c{%s} belum didukung`, c, nama)
+		}
+		for x := range h {
+			h[x] = re.MatchString(string(rune(x)))
+		}
+		return h, -1, nil
 	case 't':
 		satu = '\t'
 	case 'n':
@@ -824,12 +894,26 @@ func (p *penguraiPola) lolos() (h *himpunan, satu int, err error) {
 var kelasPosix = map[string]string{"alnum": "0-9A-Za-z", "alpha": "A-Za-z", "ascii": "\x00-\x7f", "blank": " \t", "cntrl": "\x00-\x1f\x7f", "digit": "0-9",
 	"graph": "!-~", "lower": "a-z", "print": " -~", "punct": "!-/:-@[-`{-~", "space": " \t-\r", "upper": "A-Z", "word": "0-9A-Za-z_", "xdigit": "0-9A-Fa-f"}
 
-// kelas membaca isi kurung siku, setelah kurung bukanya.
 func (p *penguraiPola) kelas() (*himpunan, error) {
-	h, bukan := &himpunan{}, p.makan("^")
+	h, bukan, err := p.isiKelas()
+	if err != nil {
+		return nil, err
+	}
+	if p.kecil {
+		h.samakan()
+	}
+	if bukan {
+		h.balik()
+	}
+	return h, nil
+}
+
+// isiKelas membaca isi kurung siku, setelah kurung bukanya.
+func (p *penguraiPola) isiKelas() (h *himpunan, bukan bool, err error) {
+	h, bukan = &himpunan{}, p.makan("^")
 	for awal := true; awal || !p.makan("]"); awal = false {
 		if p.i >= len(p.s) {
-			return nil, errors.New("kurung sikunya belum ditutup")
+			return nil, false, errors.New("kurung sikunya belum ditutup")
 		}
 		if n, _, ada := strings.Cut(p.s[p.i:], ":]"); ada && strings.HasPrefix(n, "[:") {
 			nama, balik := strings.CutPrefix(n[2:], "^")
@@ -853,7 +937,7 @@ func (p *penguraiPola) kelas() (*himpunan, error) {
 		}
 		x, dari, err := p.hurufKelas()
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if dari < 0 {
 			h.gabung(x)
@@ -865,24 +949,18 @@ func (p *penguraiPola) kelas() (*himpunan, error) {
 			_, n, err := p.hurufKelas()
 			switch {
 			case err != nil:
-				return nil, err
+				return nil, false, err
 			case n < 0: // [a-\d]: tanda hubungnya huruf biasa
 				p.i = simpan
 			case n < dari:
-				return nil, errors.New("rentang di kurung siku terbalik")
+				return nil, false, errors.New("rentang di kurung siku terbalik")
 			default:
 				sampai = n
 			}
 		}
 		h.isi(dari, sampai)
 	}
-	if p.kecil {
-		h.samakan()
-	}
-	if bukan {
-		h.balik()
-	}
-	return h, nil
+	return h, bukan, nil
 }
 
 func (p *penguraiPola) hurufKelas() (*himpunan, int, error) {
@@ -893,6 +971,9 @@ func (p *penguraiPola) hurufKelas() (*himpunan, int, error) {
 	}
 	if p.makan("b") {
 		return nil, '\b', nil
+	}
+	if p.i < len(p.s) && strings.IndexByte("KRXCcgoQE", p.s[p.i]) >= 0 {
+		return nil, 0, fmt.Errorf(`\%c di dalam kurung siku belum didukung`, p.s[p.i])
 	}
 	return p.lolos()
 }
@@ -913,6 +994,24 @@ func (h *himpunan) gabung(x *himpunan) {
 	for i := range h {
 		h[i] = h[i] || x[i]
 	}
+}
+
+// tulis menuliskannya sebagai kurung siku untuk pustaka Go.
+func (h *himpunan) tulis(b *strings.Builder, bukan bool) {
+	b.WriteByte('[')
+	if bukan {
+		b.WriteByte('^')
+	}
+	fmt.Fprintf(b, `\x{%x}`, hurufLuar) // tidak pernah ada di teksnya, supaya kurungnya tidak kosong
+	for i := 0; i < len(h); i++ {
+		if dari := i; h[i] {
+			for i+1 < len(h) && h[i+1] && i+1 != utf8.RuneSelf { // di antara 0x7f dan U+E080 ada huruf yang bagi [NC] sama dengan k dan s
+				i++
+			}
+			fmt.Fprintf(b, `\x{%x}-\x{%x}`, hurufGo(dari), hurufGo(i))
+		}
+	}
+	b.WriteByte(']')
 }
 
 // samakan menganggap huruf besar dan kecil sama.

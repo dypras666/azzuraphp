@@ -160,6 +160,28 @@ func TestPolaPerl(t *testing.T) {
 		{`(?<!\bx)y`, "xy", "-"},
 		{`(a)(?<=\1)b`, "ab", "ab|a"},
 		{`(?<=(?i)A)b`, "ab", "b"},
+		// Tab tegak termasuk spasi.
+		{`a\s+b`, "a \vb", "a \vb"},
+		{`a\Sb|c`, "a\vbc", "c"},
+		{`a[,\s]+b`, "a,\v b", "a,\v b"},
+		{`a[^\s]b|c`, "a\vbc", "c"},
+		{`[\S]+`, "\va!\xe9 ", "a!\xe9"},
+		{`[^\S]+`, "a \v\tb", " \v\t"},
+		{`[]\s]+`, "a]\v", "]\v"},
+		{`[^]\s]+`, "]\va", "a"},
+		{`[[:digit:]\s]+`, "a1\v:", "1\v"},
+		{`[\s-x]+`, "a-\vxy", "-\vx"},
+		{`\Q[\s\E\s`, "[\\s\v", "[\\s\v"},
+		{`\\s`, "\v\\s", "\\s"},
+		{`a\v+b`, "a\n\x85\vb", "a\n\x85\vb"},
+		{`[^\va]+`, "a\n\x85b\x86", "b\x86"},
+		{`(?!z)\v+`, "a\n\x85\r", "\n\x85\r"},
+		{`\h+`, "a\n \xa0\t", " \xa0\t"},
+		{`(?!z)[\h]+`, "a\n \xa0\t", " \xa0\t"},
+		{`[\w-]+[\s-]`, "a-b-\v", "a-b-\v"},
+		{`(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10$`, "abcdefghijj", "abcdefghijj|a|b|c|d|e|f|g|h|i|j"},
+		{`(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10$`, "abcdefghij\b", "-"},
+		{`(a)\10`, "aa\b", "a\b|a"},
 		// Tiap byte satu huruf, juga di luar ASCII.
 		{`^.$`, "\xc3\xa9", "-"},
 		{`.`, "\xc3\xa9", "\xc3"},
@@ -178,6 +200,21 @@ func TestPolaPerl(t *testing.T) {
 		{`(?i)[^\xc3]`, "\xe3", "\xe3"},
 		{`(?i)(.)\1`, "\xc3\xa9aA", "aA|a"},
 		{`(?i)(..)-\1$`, "\xc3\xa9-\xc3\x89", "-"},
+		{`^[\p{L}0-9-]+$`, "artikel-\xe9-1", "artikel-\xe9-1"},
+		{`^[\p{L}0-9-]+$`, "artikel_1", "-"},
+		{`(?i)^[\p{L}\xe90-9-]+$`, "Artikel-\xe9-1", "Artikel-\xe9-1"},
+		{`^(?!admin)[\p{L}0-9-]+$`, "artikel-1", "artikel-1"},
+		{`^(?!admin)[\p{L}0-9-]+$`, "admin-1", "-"},
+		{`(?i)\P{L}+`, "Ks1-\xd7\xe9", "1-\xd7"},
+		{`(?i)[^\p{L}]+`, "Ks1-\xd7\xe9", "1-\xd7"},
+		{`\p{Cyrillic}|b`, "\xd0\xb0b", "b"},
+		{`\pL\PL`, "a\xe91", "\xe91"},
+		{`^\p{Any}\p{L&}$`, "\xe9a", "\xe9a"},
+		{`(?i)(\xe9|x).*(\xc9|y)`, "\xe9\xc9\xe9Y\xe9", "\xe9\xc9\xe9Y|\xe9|Y"},
+		{`(?i)[\xe0-\xff]+`, "\xc9a\xe9\xff", "\xe9\xff"},
+		{`(?i)[\x7f-\xff]`, "ksKS\x80", "\x80"},
+		{`(?i)[^\x7f-\xff]+`, "\x80ksKS", "ksKS"},
+		{`(?i)[^a\xe9]+`, "aA\xe9\xc9b", "\xc9b"},
 	} {
 		p, err := buatPola(x[0], false)
 		if err != nil {
@@ -326,6 +363,7 @@ func FuzzPola(f *testing.F) {
 	f.Add(`^(?!public/)(.*)$`, "a/b")
 	f.Add(`(?<!a)(b)\1`, "bb")
 	f.Fuzz(func(t *testing.T, s, teks string) {
+		_, _ = buatPola(s, true)
 		p, err := uraiPola(s, false)
 		if err != nil || len(s) > 200 || len(teks) > 200 {
 			return
