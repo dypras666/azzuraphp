@@ -1,5 +1,7 @@
 # azzuraphp
 
+**Bahasa Indonesia** · [English](README.en.md)
+
 [![Uji dan rilis](https://github.com/dypras666/azzuraphp/actions/workflows/rilis.yml/badge.svg)](https://github.com/dypras666/azzuraphp/actions/workflows/rilis.yml)
 
 Pelayan aplikasi PHP untuk STB arm64 dan server kecil, tanpa nginx dan tanpa container.
