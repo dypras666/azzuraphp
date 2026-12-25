@@ -333,15 +333,17 @@ func TestPolaPanjang(t *testing.T) {
 	mulai := time.Now()
 	var g sync.WaitGroup
 	for range 10 {
-		g.Go(func() {
-			if p.cari(alamat) == nil || p.cari(alamat+"eval(") != nil {
-				t.Error("hasilnya salah")
-			}
-		})
+		for teks, cocok := range map[string]bool{alamat: true, alamat + "eval(": false} {
+			g.Go(func() {
+				if (p.cari(teks) != nil) != cocok {
+					t.Errorf("%d huruf: hasilnya salah", len(teks))
+				}
+			})
+		}
 	}
 	g.Wait()
 	runtime.ReadMemStats(&akhir)
-	if t.Logf("%v, dari sistem %d KB", time.Since(mulai)/20, (akhir.Sys-awal.Sys)>>10); akhir.Sys-awal.Sys > 40<<20 {
+	if t.Logf("%v, dari sistem %d KB", time.Since(mulai)/20, (akhir.Sys-awal.Sys)>>10); akhir.Sys-awal.Sys > 80<<20 { // satu tumpukan sekitar 25 MB
 		t.Error("tumpukannya kebanyakan")
 	}
 	for _, s := range []string{`(?=.*a)b`, `(?=[^&]*a)b`, `(?=[a-z]*a)b`} {

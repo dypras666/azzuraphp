@@ -621,6 +621,7 @@ type batas struct {
 	kecuali bool
 }
 
+// kena: GET dan HEAD dianggap sama, seperti di Apache.
 func (b *batas) kena(metode string) bool {
 	if b == nil {
 		return true
@@ -628,7 +629,7 @@ func (b *batas) kena(metode string) bool {
 	if metode == "HEAD" {
 		metode = "GET"
 	}
-	return slices.Contains(b.metode, metode) != b.kecuali
+	return (slices.Contains(b.metode, metode) || metode == "GET" && slices.Contains(b.metode, "HEAD")) != b.kecuali
 }
 
 type hasil int8

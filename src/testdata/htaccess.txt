@@ -3253,7 +3253,7 @@ FallbackResource disabled
 	404 php /galat.php | REMOTE_USER=(tidak ada) | REDIRECT_REMOTE_USER=siti | AUTH_TYPE=(tidak ada)
 
 === Satisfy untuk sebagian metode
-a/index.php a/x.html b/index.php b/x.html c/index.php c/x.html d/index.php e/index.php
+a/index.php a/x.html b/index.php b/x.html c/index.php c/x.html d/index.php e/index.php f/index.php g/index.php
 --- sandi
 siti:{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=
 --- a/.htaccess
@@ -3300,7 +3300,26 @@ AuthUserFile "{web}/sandi"
 <LimitExcept HEAD>
 Require valid-user
 </LimitExcept>
+--- f/.htaccess
+<RequireAll>
+Require all granted
+Require not method HEAD
+</RequireAll>
+--- g/.htaccess
+Require method HEAD
 --- minta
+/f/
+	403
+HEAD /f/
+	403
+POST /f/index.php
+	200 php /f/index.php
+/g/
+	200 php /g/index.php
+HEAD /g/
+	200
+POST /g/index.php
+	403
 /a/
 	401
 /a/x.html
