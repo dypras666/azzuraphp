@@ -357,6 +357,10 @@ func (p *pembaca) perintah(nama, sisa string) error {
 			p.catat(p.nomor, "ErrorDocument hanya untuk status 400 sampai 599, jadi dilewati")
 			break
 		}
+		if n == 401 && skema(l[1]) > 0 { // pengunjung dialihkan sebelum sempat mengisi sandinya
+			p.catat(p.nomor, "ErrorDocument 401 tidak boleh ke situs lain, jadi dilewati")
+			break
+		}
 		if a.galat == nil {
 			a.galat = map[int]string{}
 		}

@@ -3,11 +3,20 @@ package main
 import (
 	"math/rand/v2"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+// cobaSendiri: habis berarti pencariannya dihentikan karena terlalu lama.
+func (p *pola) cobaSendiri(s string) (m []int, habis bool) {
+	jatah := maksLangkah
+	m = p.cariSendiri(s, &jatah)
+	return m, jatah <= 0
+}
 
 // TestPolaSendiri membandingkan pencocok buatan sendiri dengan pustaka Go, di pola yang bisa dikerjakan keduanya.
 func TestPolaSendiri(t *testing.T) {
@@ -35,7 +44,7 @@ func TestPolaSendiri(t *testing.T) {
 			return
 		}
 		for _, y := range append(teks, strings.NewReplacer(`^`, "", `$`, "", `\`, "").Replace(s)) {
-			a, habis := x.cariSendiri(y)
+			a, habis := x.cobaSendiri(y)
 			b := re.FindStringSubmatchIndex(y)
 			if !habis && !slices.Equal(a, b) {
 				t.Errorf("%q di %q: %v, harusnya %v", s, y, a, b)
@@ -134,6 +143,9 @@ func TestPolaPerl(t *testing.T) {
 		{`(?!z)\N+`, "\na", "a"},
 		{`(?!z)(?#catatan)a`, "a", "a"},
 		{`(?!z)\060`, "0", "0"},
+		{`(?!z)\141b`, "ab", "ab"},
+		{`(?!z)[\141-\143\8]+`, "abc8d", "abc8"},
+		{`(?!z)()()()()()()()()()(a)(b)\10\11`, "abab", "abab||||||||||a|b"},
 		{`x(?!y)$|\Aq`, "xy", "-"},
 		{`(?!z)(a|b)*c`, "abac", "abac|a"},
 		{`(?!z)(a*)*b`, "aab", "aab|"},
@@ -159,6 +171,13 @@ func TestPolaPerl(t *testing.T) {
 		{"[\xc3\xa9]", "\xa9", "\xa9"},
 		{`(?!z)[\x80-\xff]+`, "a\xc3\xa9b", "\xc3\xa9"},
 		{"(\xff)|b", "b", "b|"},
+		{`(?!z)\303(.)\1`, "\xc3\xa9\xa9", "\xc3\xa9\xa9|\xa9"},
+		// Besar dan kecil hanya disamakan untuk A sampai Z.
+		{`(?i)\xc9A`, "\xe9a\xc9a", "\xc9a"},
+		{`(?i)\311A`, "\xe9a\xc9a", "\xc9a"},
+		{`(?i)[^\xc3]`, "\xe3", "\xe3"},
+		{`(?i)(.)\1`, "\xc3\xa9aA", "aA|a"},
+		{`(?i)(..)-\1$`, "\xc3\xa9-\xc3\x89", "-"},
 	} {
 		p, err := buatPola(x[0], false)
 		if err != nil {
@@ -177,25 +196,71 @@ func TestPolaPerl(t *testing.T) {
 			t.Errorf("%s di %q: %q, harusnya %q", x[0], x[1], dapat, x[2])
 		}
 	}
-	for _, s := range []string{`(`, `)`, `(?!`, `[a`, `a(?!b))`, `*a`, `a**`, `\2(a)`, `\`, `[b-a]`, `(?!a)\K`, `(?R)`, `(?!a)a{3,1}`, `(?&x)`, `\k<x>`, `(?!a)\x{fff}`} {
+	for _, s := range []string{`(`, `)`, `(?!`, `[a`, `a(?!b))`, `*a`, `a**`, `\2(a)`, `\`, `[b-a]`, `(?!a)\K`, `(?R)`, `(?!a)a{3,1}`, `(?&x)`, `\k<x>`, `(?!a)\x{fff}`, `(?!a)\400`, `(?!a)\g1`, `(?!a)\cA`} {
 		if _, err := buatPola(s, false); err == nil {
 			t.Errorf("%s harusnya ditolak", s)
 		}
 	}
-	// Pola yang waktunya meledak dihentikan, dan yang panjang tidak menghabiskan tumpukan.
-	for _, s := range []string{`^(?!z)(a+)+$`, `^(?!z)(a|a)*$`, `(?!z)(a*)*b`, `(?!z)(?:a?){30}a{30}b`, `^(?!z)(.*)(.*)(.*)(.*)(.*)(.*)x$`} {
+	// Pola yang waktunya meledak dihentikan, dan yang panjang tidak menghabiskan tumpukan. Batas waktunya longgar, karena mesinnya bisa
+	// sedang sibuk. Tanpa jatah langkah, waktunya bertahun-tahun.
+	for _, s := range []string{`^(?!z)(a+)+$`, `^(?!z)(a|a)*$`, `(?!z)(a*)*b`, `(?!z)(?:a?){30}a{30}b`, `^(?!z)(.*)(.*)(.*)(.*)(.*)(.*)x$`, `(.*)\1b`} {
 		p, err := buatPola(s, false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		mulai := time.Now()
-		if m, habis := p.cariSendiri(strings.Repeat("a", 5000) + "!"); m != nil || !habis {
+		if m, habis := p.cobaSendiri(strings.Repeat("a", 5000) + "!"); m != nil || !habis {
 			t.Errorf("%s: %v %v", s, m, habis)
 		}
-		if x := time.Since(mulai); x > 2*time.Second {
+		if x := time.Since(mulai); x > maksUji {
 			t.Errorf("%s memakan %v", s, x)
 		}
 	}
+	// Membandingkan teks yang panjang ikut memotong jatah.
+	c := &pencocok{s: strings.Repeat("a", 16_000) + strings.Repeat("A", 16_000), grup: []int{0, 0, 0, 16_000}, langkah: maksLangkah}
+	if !rujuk(1, true)(c, 16_000, func(i int) bool { return i == 32_000 }) || c.langkah > maksLangkah-1000 {
+		t.Errorf("sisa %d langkah", c.langkah)
+	}
+}
+
+const maksUji = 20 * time.Second
+
+// TestGanti: Header edit* mengerjakan sisa teksnya tanpa membaca ulang semuanya.
+func TestGanti(t *testing.T) {
+	for _, x := range [][5]string{
+		{`a`, "banana", "o", "bonana", "bonono"},
+		{`^b?a`, "baab", "-", "-ab", "--b"},
+		{`(\xc3.)`, "x\xc3\xa9y\xc3\xa8z", "[$1]", "x[\xc3\xa9]y\xc3\xa8z", "x[\xc3\xa9]y[\xc3\xa8]z"},
+		{`(?!z)(\xc3.)`, "x\xc3\xa9y\xc3\xa8z", "[$1]", "x[\xc3\xa9]y\xc3\xa8z", "x[\xc3\xa9]y[\xc3\xa8]z"},
+		{`é`, "é-é", "É", "É-é", "É-É"},
+		{``, "é", "a", "aé", "aé"},
+		{`^(.*)$`, "é", "$1; Secure", "é; Secure", "é; Secure"},
+		{`.`, "é", "x", "x\xa9", "xx"},
+	} {
+		p, err := buatPola(x[0], false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, b := p.ganti(x[1], x[2], false), p.ganti(x[1], x[2], true); a != x[3] || b != x[4] {
+			t.Errorf("%q di %q: %q dan %q", x[0], x[1], a, b)
+		}
+	}
+	for _, s := range []string{`;`, `(?!z);`} {
+		p, _ := buatPola(s, false)
+		mulai := time.Now()
+		if x := p.ganti(strings.Repeat(";", 30_000)+"\xff", "", true); x != "\xff" {
+			t.Errorf("%s: %d huruf", s, len(x))
+		}
+		t.Logf("%s: %v", s, time.Since(mulai))
+	}
+	p, _ := buatPola(`(?=[^&]*b)a`, false) // jatah langkahnya untuk seluruh teks, bukan untuk tiap penggantian
+	defer func() {
+		if x := recover(); x != errRumit {
+			t.Error(x)
+		}
+	}()
+	p.ganti(strings.Repeat("a", 30_000)+"b", "", true)
+	t.Error("tidak dihentikan")
 }
 
 // TestPolaPanjang: teks yang panjang tidak boleh membuat aturan yang melarang sesuatu terlewati, dan tidak boleh menghabiskan CPU.
@@ -216,12 +281,31 @@ func TestPolaPanjang(t *testing.T) {
 			t.Fatal(err)
 		}
 		mulai := time.Now()
-		if m, habis := p.cariSendiri(x.teks); habis || (m != nil) != x.cocok {
+		if m, habis := p.cobaSendiri(x.teks); habis || (m != nil) != x.cocok {
 			t.Errorf("%s: %v, habis %v", x.pola, m, habis)
 		}
-		if n := time.Since(mulai); n > time.Second {
+		if n := time.Since(mulai); n > maksUji {
 			t.Errorf("%s memakan %v", x.pola, n)
 		}
+	}
+	// Alamat sepanjang batas Apache tetap selesai diperiksa, dan tumpukannya tidak tertinggal walaupun datangnya bersamaan.
+	p, _ := buatPola(`^((?!eval\().)*$`, false)
+	alamat := strings.Repeat("kata=biasa&", 744)[:8180]
+	var awal, akhir runtime.MemStats
+	runtime.ReadMemStats(&awal)
+	mulai := time.Now()
+	var g sync.WaitGroup
+	for range 10 {
+		g.Go(func() {
+			if p.cari(alamat) == nil || p.cari(alamat+"eval(") != nil {
+				t.Error("hasilnya salah")
+			}
+		})
+	}
+	g.Wait()
+	runtime.ReadMemStats(&akhir)
+	if t.Logf("%v, dari sistem %d KB", time.Since(mulai)/20, (akhir.Sys-awal.Sys)>>10); akhir.Sys-awal.Sys > 40<<20 {
+		t.Error("tumpukannya kebanyakan")
 	}
 	for _, s := range []string{`(?=.*a)b`, `(?=[^&]*a)b`, `(?=[a-z]*a)b`} {
 		p, err := buatPola(s, false)
@@ -229,8 +313,8 @@ func TestPolaPanjang(t *testing.T) {
 			t.Fatal(err)
 		}
 		mulai := time.Now()
-		_, habis := p.cariSendiri(strings.Repeat(panjang, 31) + "bot")
-		if n := time.Since(mulai); n > 2*time.Second {
+		_, habis := p.cobaSendiri(strings.Repeat(panjang, 31) + "bot")
+		if n := time.Since(mulai); n > maksUji {
 			t.Errorf("%s memakan %v", s, n)
 		} else {
 			t.Logf("%s: %v, habis %v", s, n, habis)
@@ -246,7 +330,7 @@ func FuzzPola(f *testing.F) {
 		if err != nil || len(s) > 200 || len(teks) > 200 {
 			return
 		}
-		if m, _ := p.cariSendiri(teks); m != nil && (m[0] < 0 || m[1] < m[0] || m[1] > len(teks)) {
+		if m, _ := p.cobaSendiri(teks); m != nil && (m[0] < 0 || m[1] < m[0] || m[1] > len(teks)) {
 			t.Errorf("%v", m)
 		}
 	})

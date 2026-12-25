@@ -13,11 +13,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
 	maksBadanRAM = 64 << 10 // kiriman yang lebih besar ditaruh di disk
+	awalBadan    = 16 << 10 // yang dibaca dulu sebelum menyiapkan tempat untuk seluruhnya
 	maksAntre    = 256      // permintaan yang menunggu pekerja
 	maksTunggu   = time.Minute
 	skripDepan   = "/index.php"
@@ -37,8 +39,9 @@ type situs struct {
 
 	kunciBuka sync.Mutex // selama membuka sambungan baru
 	kunciPHP  sync.Mutex
-	php       []*sambunganPHP // yang menganggur
-	bukaPHP   int             // yang terbuka, termasuk yang sedang dipakai
+	amanIsi   atomic.Pointer[bool] // hasil kirimanAman
+	php       []*sambunganPHP      // yang menganggur
+	bukaPHP   int                  // yang terbuka, termasuk yang sedang dipakai
 	sapu      *time.Timer
 
 	berkasTanya string     // letak skripTanya
@@ -367,7 +370,17 @@ func (s *situs) badan(r *permintaan) (x kiriman, err error) {
 	}
 	isi := io.LimitReader(k, s.maksUnggah+1)
 	x.kolam = kolamIsi.Get().(*bytes.Buffer)
-	x.panjang, err = io.CopyN(x.kolam, isi, maksBadanRAM)
+	x.panjang, err = io.CopyN(x.kolam, isi, awalBadan)
+	var n int64
+	if err == nil && !k.utuh() {
+		besar := int64(maksBadanRAM)
+		if r.panjang > 0 {
+			besar = min(besar, r.panjang)
+		}
+		x.kolam.Grow(int(besar-awalBadan) + bytes.MinRead) // sekaligus, karena kalau tumbuh sendiri digandakan sampai 128 KB
+		n, err = io.CopyN(x.kolam, isi, maksBadanRAM-awalBadan)
+		x.panjang += n
+	}
 	if err == io.EOF || err == nil && k.utuh() {
 		x.b = x.kolam.Bytes()
 		return x, nil
@@ -384,7 +397,7 @@ func (s *situs) badan(r *permintaan) (x kiriman, err error) {
 	}
 	kolamIsi.Put(x.kolam) // sisanya langsung ke disk, dan bisa lama datangnya
 	x.kolam = nil
-	n, err := io.Copy(x.besar, isi)
+	n, err = io.Copy(x.besar, isi)
 	if x.panjang += n; err != nil {
 		return x, err
 	}
@@ -485,6 +498,7 @@ func (s *situs) jalankan(j *jawaban, r *permintaan, t *tujuan) {
 	}
 	defer s.lepas()
 	t.php = s.setelanPHP(r, cmp.Or(t.aturan, &tanpaAturan).php)
+	simpan := isi.panjang == 0 || isi.besar == nil && s.kirimanAman(r)
 	c, err := s.sambungPHP(r)
 	if err == errSibuk {
 		j.kepala.pasang("Retry-After", "5")
@@ -494,9 +508,7 @@ func (s *situs) jalankan(j *jawaban, r *permintaan, t *tujuan) {
 		gagal(502, "PHP sedang tidak bisa dihubungi.", "PHP tidak bisa dihubungi: %v", err)
 		return
 	}
-	// Sambungan yang membawa isi tidak dipakai lagi. Di PHP-FPM yang terbit sebelum 19 November 2026, isi yang tidak dibaca skripnya
-	// sampai habis dikira permintaan baru, sehingga pengunjung bisa menjalankan kodenya sendiri (CVE-2026-129289).
-	simpan := c.ulang && isi.panjang == 0
+	simpan = simpan && c.ulang
 	baik := false
 	defer func() { s.kembalikanPHP(c, baik) }()
 

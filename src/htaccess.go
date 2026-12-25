@@ -258,6 +258,8 @@ type putaran struct {
 	kuki       []string
 	jenis      string // dari RewriteRule dengan tanda T
 	pengguna   string
+	dulu       string // pengguna di alamat sebelum dialihkan
+	digalatkan *jejak // alamat yang halaman galatnya sedang disiapkan
 	status     int
 	sub        bool // sedang mencoba halaman depan folder
 	tamat      bool // RewriteRule dengan tanda END sudah dijalankan
@@ -313,9 +315,7 @@ func (p *putaran) wariskan(status int) {
 	for k, v := range lama {
 		p.env["REDIRECT_"+k] = v
 	}
-	if p.pengguna != "" {
-		p.env["REDIRECT_REMOTE_USER"] = p.pengguna
-	}
+	p.dulu = cmp.Or(p.pengguna, p.dulu)
 }
 
 // langkah mencari jawaban untuk satu alamat. ulang terisi kalau alamatnya diganti dan harus ditelusuri dari awal.
@@ -340,9 +340,12 @@ func (p *putaran) langkah(uri string, sub bool) (t tujuan, ulang string) {
 			p.at.tandai[i].pasang(p)
 		}
 	}
-	p.pengguna = "" // alamat yang baru bisa meminta nama dan sandi dari berkas lain
-	if n := p.periksaAkses(); n != 0 {
-		return tujuan{status: n}, ""
+	diperiksa := p.digalatkan != nil && p.seaturan(p.digalatkan)
+	if p.digalatkan = nil; !diperiksa {
+		p.pengguna = "" // alamat yang baru bisa meminta nama dan sandi dari berkas lain
+		if n := p.periksaAkses(); n != 0 {
+			return tujuan{status: n}, ""
+		}
 	}
 	args := p.args
 	if t, ulang = p.tulis(p.at.tulis); t.status != 0 {
@@ -365,6 +368,18 @@ func (p *putaran) langkah(uri string, sub bool) (t tujuan, ulang string) {
 		return t, ulang
 	}
 	return p.akhiri()
+}
+
+// seaturan: kedua alamat diatur .htaccess dan bagian <Files> yang sama persis. Seperti di Apache, halaman galat yang begitu tetap
+// ditampilkan walaupun foldernya tertutup.
+func (p *putaran) seaturan(x *jejak) bool {
+	a, b := path.Base(x.nama), path.Base(p.nama)
+	if x.folder {
+		a = ""
+	}
+	return !p.folder && slices.Equal(x.aturan, p.aturan) && kodePHP(a) == kodePHP(b) && !slices.ContainsFunc(p.aturan, func(y *aturan) bool {
+		return slices.ContainsFunc(y.bagian, func(z bagian) bool { return z.kena(a) != z.kena(b) })
+	})
 }
 
 func (p *putaran) halamanDepan() []string {
@@ -407,6 +422,7 @@ func (p *putaran) akhiri() (t tujuan, ulang string) {
 		simpan := *p
 		t, ulang = p.langkah(uri, true)
 		if ulang != "" || t.status < 400 {
+			p.pengguna = cmp.Or(p.pengguna, simpan.pengguna) // sandinya sudah diperiksa di alamat yang diminta
 			return true
 		}
 		if t.status == 401 {
@@ -806,6 +822,9 @@ func (s *situs) ikutiAturan(j *jawaban, r *permintaan, jalur string, x jejak) {
 	if x := p.at.galat[t.status]; x != "" && x != "default" {
 		t = p.halamanGalat(t.status, x)
 	}
+	if p.pengguna == "" && p.dulu != "" {
+		p.pasangEnv("REDIRECT_REMOTE_USER", p.dulu)
+	}
 	t.args, t.aturan, t.env, t.kuki, t.jenis, t.pengguna, t.asal = p.args, p.at, p.env, p.kuki, p.jenis, p.pengguna, &p.asal
 	t.sendiri = t.skrip == "" && t.berkas == ""
 	for _, x := range t.kuki {
@@ -848,7 +867,8 @@ func (p *putaran) halamanGalat(status int, isi string) tujuan {
 		p.r.kepala.buang(x)
 	}
 	uri, args, _ := strings.Cut(isi, "?")
-	at := p.at
+	at, ditolak := p.at, p.jejak
+	p.digalatkan = &ditolak
 	t := p.jalankan(rapikan(uri), args, status)
 	if t.skrip == "" && t.berkas == "" { // halaman galatnya sendiri tidak ada atau tidak boleh dibuka
 		p.at = at

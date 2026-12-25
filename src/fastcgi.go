@@ -238,6 +238,7 @@ func (s *situs) ambilPHP(lama time.Duration) *sambunganPHP {
 	s.kunciPHP.Lock()
 	if !siap { // pekerjanya masih mengerjakan hal lain setelah menjawab, jadi berikutnya pilih yang lain dulu
 		s.php = slices.Insert(s.php, 0, c)
+		s.jadwalkanSapu(lamaSimpan) // sapuan yang datang selama menunggu tidak melihat sambungan ini
 		return nil
 	}
 	if !c.utuh() {
@@ -312,12 +313,18 @@ func (s *situs) kembalikanPHP(c *sambunganPHP, simpan bool) {
 		return
 	}
 	c.jawabanCGI, c.sejak = jawabanCGI{}, time.Now()
-	if s.php = append(s.php, c); s.sapu == nil {
-		s.sapu = time.AfterFunc(lamaSimpan, func() { s.sapuPHP(lamaSimpan) })
+	s.php = append(s.php, c)
+	s.jadwalkanSapu(lamaSimpan)
+}
+
+// jadwalkanSapu dipanggil dengan kunciPHP terpasang. Pengatur waktunya hanya ada selama masih ada sambungan yang disimpan.
+func (s *situs) jadwalkanSapu(lama time.Duration) {
+	if s.sapu == nil {
+		s.sapu = time.AfterFunc(lama, func() { s.sapuPHP(lamaSimpan) })
 	}
 }
 
-// sapuPHP menutup yang sudah lama menganggur. Pengatur waktunya hanya ada selama masih ada yang disimpan.
+// sapuPHP menutup yang sudah lama menganggur.
 func (s *situs) sapuPHP(lama time.Duration) {
 	s.kunciPHP.Lock()
 	defer s.kunciPHP.Unlock()
@@ -330,7 +337,7 @@ func (s *situs) sapuPHP(lama time.Duration) {
 		return tua
 	})
 	if s.sapu = nil; len(s.php) > 0 {
-		s.sapu = time.AfterFunc(max(lamaSimpan-kini.Sub(s.php[0].sejak), time.Second), func() { s.sapuPHP(lamaSimpan) })
+		s.jadwalkanSapu(max(lamaSimpan-kini.Sub(s.php[0].sejak), time.Second))
 	} else if s.bukaPHP == 0 {
 		go func() { // sudah sepi, jadi memori bekas saat ramai dikembalikan ke sistem; isi sync.Pool baru dilepas di putaran kedua
 			runtime.GC()

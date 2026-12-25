@@ -488,7 +488,7 @@ func (p *putaran) uji(c *syaratTulis, k *rujukan) (benar bool) {
 			k.syarat = tangkapan{teks, m}
 		}
 	case "=":
-		benar = teks == c.banding || c.samaBesar && strings.EqualFold(teks, c.banding)
+		benar = len(teks) == len(c.banding) && samaDepan(teks, c.banding, c.samaBesar) == len(teks)
 	case "<", "<=", ">", ">=":
 		n := cmp.Or(cmp.Compare(len(teks), len(c.banding)), cmp.Compare(teks, c.banding)) // Apache membandingkan panjangnya dulu
 		benar = n < 0 && c.cara[0] == '<' || n > 0 && c.cara[0] == '>' || n == 0 && len(c.cara) == 2

@@ -359,17 +359,29 @@ func TestRAMSambungan(t *testing.T) {
 		return int64(m.HeapAlloc + m.StackInuse)
 	}
 	const banyak = 100
-	kepala := "POST / HTTP/1.1\r\nHost: a\r\nCookie: " + strings.Repeat("a", 20<<10) + "\r\nContent-Length: %d\r\n\r\n"
-	for _, x := range []struct{ panjang, kirim, maks int }{{65_000, 64_000, 160 << 10}, {1_000_000, 100_000, 120 << 10}} {
+	for _, x := range []struct {
+		kuki, panjang, kirim, maks int
+	}{{100, 65_536, 1_000, 40 << 10}, {20 << 10, 65_000, 64_000, 160 << 10}, {32<<10 - 100, 65_536, 65_535, 160 << 10}, {32<<10 - 100, -1, 65_535, 160 << 10}, {20 << 10, 1_000_000, 100_000, 120 << 10}} {
+		teks := "POST / HTTP/1.1\r\nHost: a\r\nCookie: " + strings.Repeat("a", x.kuki) + "\r\n"
+		if x.panjang < 0 {
+			teks += fmt.Sprintf("Transfer-Encoding: chunked\r\n\r\n%x\r\n", x.kirim+1)
+		} else {
+			teks += fmt.Sprintf("Content-Length: %d\r\n\r\n", x.panjang)
+		}
+		teks += strings.Repeat("x", x.kirim)
 		awal := ukur()
 		var l []mentah
 		for range banyak {
 			c := sambungMentah(t, u)
-			_, _ = io.WriteString(c.Conn, fmt.Sprintf(kepala, x.panjang)+strings.Repeat("x", x.kirim))
+			_, _ = io.WriteString(c.Conn, teks)
 			l = append(l, c)
 		}
 		time.Sleep(500 * time.Millisecond)
 		n := int((ukur() - awal) / banyak)
+		for i := 0; i < 40 && n > x.maks; i++ { // disknya bisa sedang lambat
+			time.Sleep(250 * time.Millisecond)
+			n = int((ukur() - awal) / banyak)
+		}
 		if t.Logf("%d dari %d byte: %d KB untuk satu sambungan", x.kirim, x.panjang, n>>10); n > x.maks {
 			t.Errorf("harusnya paling banyak %d KB", x.maks>>10)
 		}

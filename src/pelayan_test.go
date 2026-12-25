@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,7 +39,9 @@ func situsUji(t *testing.T, pekerja int, isi ...string) (*situs, *catatanUji) {
 		}
 	}
 	log := &catatanUji{}
-	return &situs{folder: filepath.ToSlash(filepath.Join(d, "web")), soket: filepath.Join(d, "s"), sementara: filepath.Join(d, "tmp"), maksUnggah: 100 << 20, pekerja: make(chan struct{}, pekerja), log: log}, log
+	s := &situs{folder: filepath.ToSlash(filepath.Join(d, "web")), soket: filepath.Join(d, "s"), sementara: filepath.Join(d, "tmp"), maksUnggah: 100 << 20, pekerja: make(chan struct{}, pekerja), log: log}
+	s.amanIsi.Store(new(bool)) // PHP tiruan tidak ditanyai versinya
+	return s, log
 }
 
 func (s *situs) buka(t *testing.T) (alamat string) {
@@ -107,7 +110,31 @@ func (s *situs) tiruFPM(t *testing.T, f http.HandlerFunc) {
 	go func() { _ = fcgi.Serve(l, f) }()
 }
 
-// tiruMentah membaca satu permintaan sampai habis, lalu mengirim rekaman yang disusun ujinya.
+// bacaMinta membaca satu permintaan sampai habis, seperti pekerja PHP. Rekaman kosong di depannya dilewati. tetap: sambungannya
+// diminta tetap terbuka. Pekerja sungguhan tidak menutupnya tiba-tiba sesudah menjawab, jadi yang tiruan juga tidak boleh.
+func bacaMinta(c net.Conn) (param []byte, tetap bool, err error) {
+	mulai := false
+	for k := make([]byte, 8); ; {
+		if _, err = io.ReadFull(c, k); err != nil {
+			return nil, false, err
+		}
+		isi := make([]byte, int(binary.BigEndian.Uint16(k[4:]))+int(k[6]))
+		if _, err = io.ReadFull(c, isi); err != nil {
+			return nil, false, err
+		}
+		isi = isi[:binary.BigEndian.Uint16(k[4:])]
+		switch {
+		case k[1] == 1:
+			mulai, tetap = true, isi[2]&1 == 1
+		case k[1] == 4:
+			param = append(param, isi...)
+		case k[1] == 5 && len(isi) == 0 && mulai:
+			return param, tetap, nil
+		}
+	}
+}
+
+// tiruMentah menjawab dengan rekaman yang disusun ujinya. Yang jawabannya tidak lengkap langsung ditutup.
 func (s *situs) tiruMentah(t *testing.T, jawab func(b *bytes.Buffer)) {
 	t.Helper()
 	l, err := net.Listen("unix", s.soket)
@@ -121,22 +148,21 @@ func (s *situs) tiruMentah(t *testing.T, jawab func(b *bytes.Buffer)) {
 			if err != nil {
 				return
 			}
-			mulai := false // seperti di PHP, rekaman kosong sebelum permintaannya dilewati
-			for k := make([]byte, 8); ; {
-				if _, err := io.ReadFull(c, k); err != nil {
-					break
+			go func() {
+				defer c.Close()
+				for {
+					_, tetap, err := bacaMinta(c)
+					if err != nil {
+						return
+					}
+					var b bytes.Buffer
+					jawab(&b)
+					_, _ = c.Write(b.Bytes())
+					if !tetap || !bytes.Contains(b.Bytes(), []byte{1, cgiSelesai, 0, 1, 0, 8}) {
+						return
+					}
 				}
-				n := int64(k[4])<<8 | int64(k[5])
-				_, _ = io.CopyN(io.Discard, c, n+int64(k[6]))
-				if k[1] == cgiMasuk && n == 0 && mulai {
-					break
-				}
-				mulai = mulai || k[1] == cgiMulai
-			}
-			var b bytes.Buffer
-			jawab(&b)
-			_, _ = c.Write(b.Bytes())
-			_ = c.Close()
+			}()
 		}
 	}()
 }
@@ -597,6 +623,16 @@ func TestTanyaGagal(t *testing.T) {
 	minta(t, "GET", u+"/", nil)
 	if len(s.iniAsli) != 0 || !strings.Contains(log.String(), "php_value tidak bisa dipasang: PHP menjawab dengan status 404") {
 		t.Errorf("%v %s", s.iniAsli, log)
+	}
+}
+
+func TestVersiAman(t *testing.T) {
+	for v, mau := range map[string]bool{"8.2.35": false, "8.2.36": true, "8.3.6": false, "8.3.36": false, "8.3.37": true, "8.3.38": true, "8.4.27": false, "8.4.28": true,
+		"8.4.28-1+deb13u1": true, "8.4.21-1+deb13u1": false, "8.5.12": false, "8.5.13": true, "8.6.0": true, "8.6.0RC5": false, "8.6.0-dev": false, "8.7.1": true, "9.0.0": true,
+		"8.1.34": false, "7.4.33": false, "9.3.1": true, "8.3": false, "": false, "ya": false, "8.3.37\nx": false} {
+		if versiAman(v) != mau {
+			t.Errorf("%q: %v", v, !mau)
+		}
 	}
 }
 

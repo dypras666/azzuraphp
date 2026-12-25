@@ -4,15 +4,22 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 )
 
-// skripTanya dijalankan PHP-FPM untuk hal yang hanya diketahui PHP: bentuk sandi yang tidak ada di pustaka Go, misalnya bcrypt, dan
-// nilai asli setelan PHP. Angka 2 berarti setelannya boleh diubah per folder.
+// skripTanya dijalankan PHP-FPM untuk hal yang hanya diketahui PHP: versinya, bentuk sandi yang tidak ada di pustaka Go, misalnya
+// bcrypt, dan nilai asli setelan PHP. Angka 2 berarti setelannya boleh diubah per folder.
 const skripTanya = `<?php
 if (isset($_SERVER['AZZURA_SIDIK'])) {
 	echo password_verify($_SERVER['AZZURA_SANDI'], $_SERVER['AZZURA_SIDIK']) ? 'ya' : 'tidak';
+	return;
+}
+if (isset($_SERVER['AZZURA_VERSI'])) {
+	echo PHP_VERSION;
 	return;
 }
 $semua = ini_get_all();
@@ -52,6 +59,43 @@ func (s *situs) tanya(r *permintaan, isi ...[2]string) (jawab string, err error)
 		return "", fmt.Errorf("PHP menjawab dengan status %d", status)
 	}
 	return string(c.isi()[n:]), nil
+}
+
+// kirimanAman menjawab apakah sambungan yang membawa isi permintaan boleh dipakai lagi. Di PHP-FPM yang terbit sebelum 19 November
+// 2026, isi yang tidak dibaca skripnya sampai habis dikira permintaan baru, sehingga pengunjung bisa menjalankan kodenya sendiri
+// (CVE-2026-129289). Versinya ditanyakan sekali, saat kiriman pertama datang. Pemanggilnya sudah memegang satu tempat pekerja.
+func (s *situs) kirimanAman(r *permintaan) bool {
+	if x := s.amanIsi.Load(); x != nil {
+		return *x
+	}
+	if runtime.GOOS != "linux" { // di sana semua sambungan memang hanya dipakai sekali
+		return false
+	}
+	versi, err := s.tanya(r, [2]string{"AZZURA_VERSI", "1"})
+	if err == errPergi || err == errSibuk {
+		return false // ditanyakan lagi di kiriman berikutnya
+	}
+	aman := err == nil && versiAman(versi)
+	s.amanIsi.Store(&aman)
+	return aman
+}
+
+// bentukVersi menerima 8.3.38 dan 8.3.38-1+deb13u1, bukan versi percobaan seperti 8.6.0RC1 dan 8.6.0-dev.
+var bentukVersi = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(-\d.*)?$`)
+
+// versiAman: versi yang tidak dikenal dianggap belum diperbaiki.
+func versiAman(versi string) bool {
+	m := bentukVersi.FindStringSubmatch(versi)
+	if m == nil {
+		return false
+	}
+	utama, _ := strconv.Atoi(m[1])
+	seri, _ := strconv.Atoi(m[2])
+	rilis, _ := strconv.Atoi(m[3])
+	if sejak, ada := map[int]int{2: 36, 3: 37, 4: 28, 5: 13}[seri]; ada && utama == 8 {
+		return rilis >= sejak
+	}
+	return utama > 8 || utama == 8 && seri > 5
 }
 
 // setelanPHP menyusun isi PHP_VALUE dari php_value dan php_flag. PHP-FPM membiarkan setelan itu menempel di pekerjanya, jadi yang

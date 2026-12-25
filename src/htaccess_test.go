@@ -221,74 +221,66 @@ func layaniParam(l net.Listener) {
 		}
 		go func() {
 			defer c.Close()
-			_ = c.SetDeadline(time.Now().Add(20 * time.Second))
-			var mentah []byte
-			mulai := false // seperti di PHP, rekaman kosong sebelum permintaannya dilewati
-			for k := make([]byte, 8); ; {
-				if _, err := io.ReadFull(c, k); err != nil {
+			for tetap := true; tetap; {
+				_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+				var param []byte
+				var err error
+				if param, tetap, err = bacaMinta(c); err != nil {
 					return
 				}
-				isi := make([]byte, int(binary.BigEndian.Uint16(k[4:]))+int(k[6]))
-				if _, err := io.ReadFull(c, isi); err != nil {
-					return
-				}
-				isi = isi[:binary.BigEndian.Uint16(k[4:])]
-				if k[1] == 1 {
-					mulai = true
-				} else if k[1] == 4 {
-					mentah = append(mentah, isi...)
-				} else if k[1] == 5 && len(isi) == 0 && mulai {
-					break
-				}
+				jawabParam(c, param)
 			}
-			p := map[string]string{}
-			angka := func() int {
-				if mentah[0] < 128 {
-					n := int(mentah[0])
-					mentah = mentah[1:]
-					return n
-				}
-				n := int(binary.BigEndian.Uint32(mentah) & 0x7fffffff)
-				mentah = mentah[4:]
-				return n
-			}
-			for len(mentah) > 0 {
-				a, b := angka(), angka()
-				p[string(mentah[:a])] = string(mentah[a : a+b])
-				mentah = mentah[a+b:]
-			}
-			var b bytes.Buffer
-			if l := strings.Fields(p["AZZURA_INI"]); len(l) > 0 { // pertanyaan azzuraphp tentang nilai asli setelan PHP
-				b.WriteString("Content-Type: text/html\r\n\r\n" + strings.Join(l, " asli\n") + " asli\n")
-				p = map[string]string{}
-			}
-			st, err := os.Stat(p["DOCUMENT_ROOT"] + p["SCRIPT_NAME"])
-			if b.Len() > 0 {
-				p = nil
-			} else if err != nil || !st.Mode().IsRegular() {
-				b.WriteString("Status: 404 Not Found\r\nContent-Type: text/html\r\n\r\nFile not found.\n")
-				p = nil
-			}
-			switch p["SCRIPT_NAME"][strings.LastIndex(p["SCRIPT_NAME"], "/")+1:] {
-			case "jawab404.php":
-				b.WriteString("Status: 404 Not Found\r\n")
-			case "simpan.php":
-				b.WriteString("Cache-Control: no-store\r\nExpires: Thu, 19 Nov 1981 08:52:00 GMT\r\n")
-			}
-			if p != nil {
-				b.WriteString("X-Powered-By: PHP/8.3\r\nContent-Type: text/html; charset=UTF-8\r\n\r\nphp\n")
-			}
-			for _, k := range slices.Sorted(maps.Keys(p)) {
-				fmt.Fprintf(&b, "%s=%s\n", k, strings.ReplaceAll(p[k], "\n", ";"))
-			}
-			for b.Len() > 0 {
-				x := b.Next(60000)
-				_, _ = c.Write([]byte{1, 6, 0, 1, byte(len(x) >> 8), byte(len(x)), 0, 0})
-				_, _ = c.Write(x)
-			}
-			_, _ = c.Write([]byte{1, 6, 0, 1, 0, 0, 0, 0, 1, 3, 0, 1, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
 		}()
 	}
+}
+
+func jawabParam(c net.Conn, mentah []byte) {
+	p := map[string]string{}
+	angka := func() int {
+		if mentah[0] < 128 {
+			n := int(mentah[0])
+			mentah = mentah[1:]
+			return n
+		}
+		n := int(binary.BigEndian.Uint32(mentah) & 0x7fffffff)
+		mentah = mentah[4:]
+		return n
+	}
+	for len(mentah) > 0 {
+		a, b := angka(), angka()
+		p[string(mentah[:a])] = string(mentah[a : a+b])
+		mentah = mentah[a+b:]
+	}
+	var b bytes.Buffer
+	if l := strings.Fields(p["AZZURA_INI"]); len(l) > 0 { // pertanyaan azzuraphp tentang nilai asli setelan PHP
+		b.WriteString("Content-Type: text/html\r\n\r\n" + strings.Join(l, " asli\n") + " asli\n")
+		p = map[string]string{}
+	}
+	st, err := os.Stat(p["DOCUMENT_ROOT"] + p["SCRIPT_NAME"])
+	if b.Len() > 0 {
+		p = nil
+	} else if err != nil || !st.Mode().IsRegular() {
+		b.WriteString("Status: 404 Not Found\r\nContent-Type: text/html\r\n\r\nFile not found.\n")
+		p = nil
+	}
+	switch p["SCRIPT_NAME"][strings.LastIndex(p["SCRIPT_NAME"], "/")+1:] {
+	case "jawab404.php":
+		b.WriteString("Status: 404 Not Found\r\n")
+	case "simpan.php":
+		b.WriteString("Cache-Control: no-store\r\nExpires: Thu, 19 Nov 1981 08:52:00 GMT\r\n")
+	}
+	if p != nil {
+		b.WriteString("X-Powered-By: PHP/8.3\r\nContent-Type: text/html; charset=UTF-8\r\n\r\nphp\n")
+	}
+	for _, k := range slices.Sorted(maps.Keys(p)) {
+		fmt.Fprintf(&b, "%s=%s\n", k, strings.ReplaceAll(p[k], "\n", ";"))
+	}
+	for b.Len() > 0 {
+		x := b.Next(60000)
+		_, _ = c.Write([]byte{1, 6, 0, 1, byte(len(x) >> 8), byte(len(x)), 0, 0})
+		_, _ = c.Write(x)
+	}
+	_, _ = c.Write([]byte{1, 6, 0, 1, 0, 0, 0, 0, 1, 3, 0, 1, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
 }
 
 func TestHtaccess(t *testing.T) {

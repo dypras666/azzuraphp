@@ -92,18 +92,7 @@ func (a *aturKepala) terapkan(h *kepala, env map[string]string) {
 		h.pasang(a.nama, nilai)
 	case "edit", "edit*":
 		for i, s := range lama {
-			hasil := ""
-			for {
-				m := a.pola.cari(s)
-				if m == nil {
-					break
-				}
-				hasil += s[:m[0]] + isiRujukan(nilai, tangkapan{s, m})
-				if s = s[m[1]:]; a.cara == "edit" || m[0] == m[1] {
-					break
-				}
-			}
-			lama[i] = hasil + s
+			lama[i] = a.pola.ganti(s, nilai, a.cara == "edit*")
 		}
 		h.pasang(a.nama, lama...)
 	}

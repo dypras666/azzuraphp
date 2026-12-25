@@ -55,7 +55,7 @@ Hasilnya dicocokkan dengan Apache 2.4 lewat 100 lebih contoh aturan di [htaccess
 - Perintah yang belum didukung dilewati dan dicatat di log. Perintah yang salah tulis membuat foldernya berstatus 500, sama seperti di Apache.
 - Hanya berkas `.php` yang dijalankan. Akhiran lain yang didaftarkan sebagai PHP, misalnya `.html`, ditutup supaya kodenya tidak terkirim mentah.
 - Tanpa `RewriteRule`, alamat yang tidak ada berkasnya tetap diserahkan ke `index.php`.
-- Pola yang terlalu rumit untuk diperiksa sampai selesai, biasanya karena alamatnya sangat panjang, dijawab dengan status 500. Di Apache pola itu dianggap tidak cocok, sehingga larangannya bisa terlewati.
+- Pola yang terlalu rumit untuk diperiksa sampai selesai, biasanya karena alamatnya ribuan huruf, dijawab dengan status 500 supaya larangannya tidak terlewati. Batas di Apache lebih longgar, dan pola yang melewatinya dianggap tidak cocok.
 
 ## Pasang
 
@@ -118,6 +118,7 @@ Batas lain yang sudah tetap:
 - Kalau semua pekerja sibuk, 256 permintaan berikutnya antre paling lama satu menit.
 - Satu permintaan PHP berjalan paling lama lima menit, termasuk waktu mengirim jawabannya.
 - Kiriman diputus kalau berhenti mengalir selama satu menit.
+- Kepala jawaban dari PHP, termasuk kukinya, paling banyak 32 KB. Lebih dari itu dijawab dengan status 502.
 - Sambungan yang terbuka bersamaan paling banyak dua kali angka `-memori`, misalnya 512 untuk 256 MB. Kalau penuh, yang sedang menganggur diputus lebih dulu.
 
 Folder webnya sebaiknya ada di penyimpanan mesin itu sendiri. Kalau ada di NAS atau disk yang tidur, semua pengunjung ikut menunggu sampai disknya menjawab.
@@ -126,7 +127,7 @@ Di belakang Cloudflare Tunnel, alamat pengunjung dan HTTPS dibaca dari `CF-Conne
 
 ## Yang belum didukung
 
-- Di `.htaccess`: `<If>`, `Require expr`, `AuthType Digest`, `AuthGroupFile`, `Options MultiViews`, dan `RewriteRule` dengan tanda `P`.
+- Di `.htaccess`: `<If>`, `Require expr`, `AuthType Digest`, `AuthGroupFile`, `AuthMerging`, `Options MultiViews`, dan `RewriteRule` dengan tanda `P`.
 - `X-Accel-Redirect`, `X-Sendfile`, dan WebSocket.
 - Pemadatan gzip. Di belakang Cloudflare, pemadatan dikerjakan Cloudflare.
 

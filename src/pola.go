@@ -7,17 +7,19 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
 // pola adalah satu regex di .htaccess. Apache memakai regex ala Perl. Hampir semuanya dikerjakan pustaka Go, yang waktunya
 // terjamin. Yang memakai fitur di luar itu, misalnya (?!...) dan \1, dikerjakan pencocok di berkas ini.
 type pola struct {
-	re     *regexp.Regexp
-	inti   simpul
-	grup   int // banyaknya kelompok
-	mudah  int8
-	persis string
+	re        *regexp.Regexp
+	inti      simpul
+	bertumpuk bool // ada kelompok yang diulang, jadi pencariannya memakan tumpukan sepanjang teksnya
+	grup      int  // banyaknya kelompok
+	mudah     int8
+	persis    string
 }
 
 // Pola yang paling sering dipakai tidak perlu mesin regex.
@@ -35,7 +37,7 @@ var polaTetap = regexp.MustCompile(`^\^((?:[\w/ -]|\\[./_-])+)\$$`)
 
 const (
 	maksLangkah = 1_000_000 // satu pencarian, supaya alamat yang sengaja dibuat rumit tidak menghabiskan CPU
-	maksDalam   = 5_000     // perulangan yang bertumpuk, supaya tidak menghabiskan RAM
+	maksDalam   = 10_000    // perulangan yang bertumpuk, kira-kira 1 KB tiap putaran. Di Apache, satu baris paling panjang 8.190 huruf
 	tanpaBatas  = 1 << 30
 )
 
@@ -59,8 +61,16 @@ func perByte(s string) string {
 	return string(b)
 }
 
+// polaLuar mengenali pola yang menyebut huruf di luar ASCII.
+var polaLuar = regexp.MustCompile(`[^\x00-\x7f]|\\x\{?0*[89A-Fa-f][0-9A-Fa-f]|\\[23][0-7][0-7]`)
+
 // buatPola menyiapkan satu regex. samaBesar: huruf besar dan kecil dianggap sama.
 func buatPola(s string, samaBesar bool) (*pola, error) {
+	if (samaBesar || strings.Contains(s, "(?")) && polaLuar.MatchString(s) { // pustaka Go ikut menyamakan \xc3 dengan \xe3, Apache tidak
+		if p, err := uraiPola(s, samaBesar); err == nil {
+			return p, nil
+		}
+	}
 	awal := "(?s)"
 	if samaBesar {
 		awal = "(?is)"
@@ -87,11 +97,43 @@ func uraiPola(s string, samaBesar bool) (*pola, error) {
 	if err != nil {
 		return nil, fmt.Errorf("pola %s salah: %w", s, err)
 	}
-	return &pola{inti: x, grup: p.grup}, nil
+	return &pola{inti: x, grup: p.grup, bertumpuk: p.bertumpuk}, nil
 }
 
 // cari memberi letak kecocokan pertama beserta kelompoknya, dengan susunan yang sama dengan regexp. nil: tidak cocok.
 func (p *pola) cari(s string) []int {
+	t, jatah := "", maksLangkah
+	if p.re != nil && p.mudah == 0 {
+		t = perByte(s)
+	}
+	return p.cariDi(s, t, &jatah)
+}
+
+// ganti mengerjakan Header edit. Sama seperti di Apache, sisa teks sesudah satu penggantian dianggap teks baru.
+func (p *pola) ganti(s, nilai string, semua bool) string {
+	var b strings.Builder
+	t, jatah := perByte(s), maksLangkah
+	for {
+		m := p.cariDi(s, t, &jatah)
+		if m == nil {
+			break
+		}
+		b.WriteString(s[:m[0]])
+		b.WriteString(isiRujukan(nilai, tangkapan{s, m}))
+		for range m[1] {
+			_, n := utf8.DecodeRuneInString(t)
+			t = t[n:]
+		}
+		if s = s[m[1]:]; !semua || s == "" || m[0] == m[1] {
+			break
+		}
+	}
+	b.WriteString(s)
+	return b.String()
+}
+
+// cariDi: t adalah perByte(s), dan jatah adalah sisa langkah pencocok sendiri.
+func (p *pola) cariDi(s, t string, jatah *int) []int {
 	switch p.mudah {
 	case polaAwal:
 		return []int{0, 0}
@@ -111,7 +153,6 @@ func (p *pola) cari(s string) []int {
 		return []int{0, len(s)}
 	}
 	if p.re != nil {
-		t := perByte(s)
 		m := p.re.FindStringSubmatchIndex(t)
 		for i, x := range m {
 			if x > 0 && len(t) > len(s) {
@@ -120,25 +161,46 @@ func (p *pola) cari(s string) []int {
 		}
 		return m
 	}
-	m, habis := p.cariSendiri(s)
-	if habis {
+	m := p.cariSendiri(s, jatah)
+	if *jatah <= 0 {
 		panic(errRumit)
 	}
 	return m
 }
 
-// cariSendiri: habis berarti pencariannya dihentikan karena terlalu lama.
-func (p *pola) cariSendiri(s string) (m []int, habis bool) {
-	c := &pencocok{s: s, grup: make([]int, 2*(p.grup+1)), langkah: maksLangkah}
+var kunciPola sync.Mutex
+
+// cariSendiri menghentikan pencariannya kalau jatahnya habis.
+func (p *pola) cariSendiri(s string, jatah *int) (m []int) {
+	if !p.bertumpuk || len(s) < 500 {
+		return p.telusuri(s, jatah)
+	}
+	// Tumpukannya bisa sampai belasan MB, jadi dikerjakan bergantian di goroutine yang langsung selesai, supaya RAM-nya segera kembali.
+	kunciPola.Lock()
+	defer kunciPola.Unlock()
+	galat := make(chan any)
+	go func() {
+		defer func() { galat <- recover() }()
+		m = p.telusuri(s, jatah)
+	}()
+	if x := <-galat; x != nil {
+		panic(x)
+	}
+	return m
+}
+
+func (p *pola) telusuri(s string, jatah *int) []int {
+	c := &pencocok{s: s, grup: make([]int, 2*(p.grup+1)), langkah: *jatah}
+	defer func() { *jatah = c.langkah }()
 	for i := 0; i <= len(s) && c.langkah > 0; i++ {
 		for j := range c.grup {
 			c.grup[j] = -1
 		}
 		if p.inti(c, i, func(j int) bool { c.grup[0], c.grup[1] = i, j; return true }) && c.langkah > 0 {
-			return c.grup, false
+			return c.grup
 		}
 	}
-	return nil, c.langkah <= 0
+	return nil
 }
 
 // ---- pencocok ----
@@ -302,9 +364,26 @@ func rujuk(n int, kecil bool) simpul {
 		if a < 0 || i+b-a > len(c.s) {
 			return false
 		}
-		x, y := c.s[a:b], c.s[i:i+b-a]
-		return (x == y || kecil && strings.EqualFold(x, y)) && lanjut(i+b-a)
+		sama := samaDepan(c.s[a:b], c.s[i:], kecil)
+		c.langkah -= sama / 16
+		return sama == b-a && lanjut(i+sama)
 	}
+}
+
+// samaDepan memberi banyaknya huruf depan yang sama. kecil: huruf besar dan kecil dianggap sama, hanya untuk A sampai Z.
+func samaDepan(a, b string, kecil bool) int {
+	n := 0
+	for n < len(a) && n < len(b) && (a[n] == b[n] || kecil && hurufKecil(a[n]) == hurufKecil(b[n])) {
+		n++
+	}
+	return n
+}
+
+func hurufKecil(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		c += 'a' - 'A'
+	}
+	return c
 }
 
 func di(syarat func(s string, i int) bool) simpul {
@@ -337,6 +416,8 @@ type penguraiPola struct {
 	grup    int
 	rujukan int // nomor terbesar yang dirujuk
 	nama    map[string]int
+
+	bertumpuk bool
 }
 
 func (p *penguraiPola) makan(awalan string) bool {
@@ -494,6 +575,7 @@ func (p *penguraiPola) ulangan(x simpul, h *himpunan) (simpul, error) {
 	if h != nil {
 		return ulangHuruf(h, min, maks, cara), nil
 	}
+	p.bertumpuk = true
 	return ulang(x, min, maks, cara), nil
 }
 
@@ -612,12 +694,15 @@ func (p *penguraiPola) khusus() (simpul, error) {
 	p.i++
 	switch {
 	case c >= '1' && c <= '9':
-		n := int(c - '0')
-		for p.i < len(p.s) && p.s[p.i] >= '0' && p.s[p.i] <= '9' && n*10+int(p.s[p.i]-'0') <= p.grup {
-			n = n*10 + int(p.s[p.i]-'0')
-			p.i++
+		ujung := p.i
+		for ujung < len(p.s) && p.s[ujung] >= '0' && p.s[ujung] <= '9' {
+			ujung++
 		}
-		p.rujukan, p.lebar = max(p.rujukan, n), rentang{0, tanpaBatas}
+		n, _ := strconv.Atoi(p.s[p.i-1 : ujung])
+		if n > 9 && n > p.grup && c < '8' { // tidak ada kelompoknya, jadi angka oktal: \303
+			break
+		}
+		p.i, p.rujukan, p.lebar = ujung, max(p.rujukan, n), rentang{0, tanpaBatas}
 		return rujuk(n, p.kecil), nil
 	case c == 'k':
 		for _, x := range []string{"<>", "{}", "''"} {
@@ -656,7 +741,7 @@ func (p *penguraiPola) khusus() (simpul, error) {
 		}
 		p.lebar = rentang{len(isi), len(isi)}
 		return rangkai(l), nil
-	case strings.IndexByte("KRXCpP", c) >= 0:
+	case strings.IndexByte("KRXCpPcgo", c) >= 0:
 		return nil, fmt.Errorf(`\%c belum didukung`, c)
 	}
 	p.i--
@@ -708,10 +793,10 @@ func (p *penguraiPola) lolos() (h *himpunan, satu int, err error) {
 		satu = 0x1b
 	case 'a':
 		satu = 7
-	case '0', 'x':
-		angka, dasar, panjang := "", 8, 2
+	case '0', '1', '2', '3', '4', '5', '6', '7', 'x':
+		angka, dasar, panjang := string(rune(c)), 8, 3
 		if c == 'x' {
-			dasar = 16
+			angka, dasar, panjang = "", 16, 2
 		}
 		if c == 'x' && p.makan("{") {
 			if angka, err = p.sampai("}"); err != nil {
@@ -728,7 +813,7 @@ func (p *penguraiPola) lolos() (h *himpunan, satu int, err error) {
 		}
 		n, err := strconv.ParseUint("0"+angka, dasar, 8)
 		if err != nil {
-			return nil, 0, fmt.Errorf(`\%c%s bukan satu huruf`, c, angka)
+			return nil, 0, fmt.Errorf("%s bukan satu huruf", angka)
 		}
 		satu = int(n)
 	}

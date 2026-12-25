@@ -194,7 +194,7 @@ func (s *setelan) jalankan() error {
 	debug.SetGCPercent(50)
 	runtime.GOMAXPROCS(intiPelayan(s.pekerja, runtime.GOMAXPROCS(0), os.Getenv("GOMAXPROCS") != ""))
 	pelayan := buatPelayan(situs, pintu)
-	pelayan.maks = 2 * s.memori // satu sambungan memakan paling banyak 150 KB, jadi semuanya tidak sampai sepertiga jatahnya
+	pelayan.maks = 2 * s.memori // satu sambungan memakan paling banyak sekitar 200 KB, belum termasuk yang menunggu dibuang GC
 	gagal := make(chan error, 1)
 	go func() { gagal <- pelayan.layani() }()
 	log.Printf("azzuraphp %s melayani %s di port %d", Versi, s.web, s.port)

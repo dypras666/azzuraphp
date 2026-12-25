@@ -2838,7 +2838,7 @@ AuthUserFile "{web}/sandi/dua"
 /?p=1 | Authorization: Basic dGFtdTp0
 	401
 /x?p=1 | Authorization: Basic c2l0aTp0ZXN0 | $REMOTE_USER | $REDIRECT_REMOTE_USER
-	200 php /index.php ? p=1 | REMOTE_USER=siti | REDIRECT_REMOTE_USER=siti
+	200 php /index.php ? p=1 | REMOTE_USER=siti | REDIRECT_REMOTE_USER=(tidak ada)
 
 === Nama pengguna sesudah dialihkan ke folder terbuka
 index.php
@@ -2858,6 +2858,77 @@ Require valid-user
 	401
 /admin/x | Authorization: Basic c2l0aTp0ZXN0 | $REMOTE_USER | $REDIRECT_REMOTE_USER
 	200 php /index.php | REMOTE_USER=(tidak ada) | REDIRECT_REMOTE_USER=siti
+
+=== Nama pengguna sesudah dua kali dialihkan
+index.php
+--- sandi/satu
+siti:{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=
+--- .htaccess
+RewriteEngine On
+RewriteRule ^tengah/ /index.php [L]
+--- admin/.htaccess
+AuthType Basic
+AuthName A
+AuthUserFile "{web}/sandi/satu"
+Require valid-user
+RewriteEngine On
+RewriteRule . /tengah/x [L]
+--- minta
+/admin/x | Authorization: Basic c2l0aTp0ZXN0 | $REMOTE_USER | $REDIRECT_REMOTE_USER | $REDIRECT_REDIRECT_REMOTE_USER
+	200 php /index.php | REMOTE_USER=(tidak ada) | REDIRECT_REMOTE_USER=siti | REDIRECT_REDIRECT_REMOTE_USER=(tidak ada)
+
+=== Nama pengguna di halaman cadangan
+index.php admin/x.txt
+--- sandi
+siti:{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=
+--- .htaccess
+FallbackResource /index.php
+--- admin/.htaccess
+AuthType Basic
+AuthName A
+AuthUserFile "{web}/sandi"
+Require valid-user
+--- minta
+/admin/laporan
+	401
+/admin/laporan | Authorization: Basic c2l0aTp0ZXN0 | $REMOTE_USER | $REDIRECT_REMOTE_USER | $AUTH_TYPE
+	200 php /index.php | REMOTE_USER=siti | REDIRECT_REMOTE_USER=(tidak ada) | AUTH_TYPE=Basic
+
+=== Nama pengguna di halaman depan yang terbuka
+a/index.php
+--- sandi
+siti:{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=
+--- a/.htaccess
+AuthType Basic
+AuthName A
+AuthUserFile "{web}/sandi"
+Require valid-user
+<Files index.php>
+Require all granted
+</Files>
+--- minta
+/a/
+	401
+/a/ | Authorization: Basic c2l0aTp0ZXN0 | $REMOTE_USER
+	200 php /a/index.php | REMOTE_USER=siti
+/a/index.php | $REMOTE_USER
+	200 php /a/index.php | REMOTE_USER=(tidak ada)
+
+=== ErrorDocument 401 ke situs lain
+a/x.txt
+--- sandi
+siti:{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=
+--- a/.htaccess
+AuthType Basic
+AuthName A
+AuthUserFile "{web}/sandi"
+Require valid-user
+ErrorDocument 401 http://lain.test/masuk
+--- minta
+/a/x.txt
+	401
+/a/x.txt | Authorization: Basic c2l0aTp0ZXN0
+	200 berkas a/x.txt
 
 === Halaman depan yang ditolak
 index.php kunci/index.php masuk/index.php dua/index.php dua/index.html
@@ -2943,3 +3014,215 @@ RewriteRule . /index.php [L]
 	403
 /tujuh/%C3%A9
 	200 php /index.php
+
+=== Besar kecil di luar ASCII
+index.php
+--- .htaccess
+RewriteEngine On
+RewriteRule ^satu/\xc9$ - [F,NC]
+RewriteRule ^dua/[^\xc3]$ - [F,NC]
+RewriteRule ^tiga/É$ - [F,NC]
+RewriteRule ^empat/(?i)\xe9x$ - [F]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule . /index.php [L]
+--- minta
+/SATU/%C9
+	403
+/satu/%E9
+	200 php /index.php
+/dua/%E3
+	403
+/dua/%C3
+	200 php /index.php
+/tiga/%C3%89
+	403
+/tiga/%E3%89
+	200 php /index.php
+/empat/%E9X
+	403
+/empat/%C9X
+	200 php /index.php
+
+=== Huruf berulang di luar ASCII
+index.php
+--- .htaccess
+RewriteEngine On
+RewriteRule ^dua/(.)\1 - [F,NC]
+RewriteRule ^tiga/(.)\1\1$ - [F,NC]
+RewriteCond $1 =é [NC]
+RewriteRule ^sama/(.*) - [F]
+RewriteRule ^pisah/(..)-\1$ - [F,NC]
+RewriteRule ^oktal/\303\251$ - [F,NC]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule . /index.php [L]
+--- minta
+/dua/%C3%A9
+	200 php /index.php
+/dua/aA
+	403
+/tiga/%E3%81%82
+	200 php /index.php
+/sama/%C3%89
+	200 php /index.php
+/sama/%C3%A9
+	403
+/pisah/%C3%A9-%C3%89
+	200 php /index.php
+/pisah/ab-AB
+	403
+/oktal/%C3%A9
+	403
+/oktal/%E3%A9
+	200 php /index.php
+
+=== Header edit di luar ASCII
+simpan.php
+--- .htaccess
+Header set X-A "é;b;é;c"
+Header edit* X-A ";(.)" "-$1"
+Header set X-B "aéAéa"
+Header edit* X-B "é" "e"
+Header set X-C "aaa"
+Header edit X-C "^a" "b"
+Header set X-D "aaab"
+Header edit* X-D "^a" "c"
+--- minta
+/simpan.php | <X-A | <X-B | <X-C | <X-D
+	200 php /simpan.php | X-A: é-b-é-c | X-B: aeAea | X-C: baa | X-D: cccb
+
+=== Halaman galat di folder yang tertutup
+a/x.html a/403.html b/x.html b/401.html c/x.php c/403.php d/x.html d/403.html e/x.html e/403.html e/y.txt
+--- sandi
+siti:{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=
+--- a/.htaccess
+Require all denied
+ErrorDocument 403 /a/403.html
+--- b/.htaccess
+AuthType Basic
+AuthName C
+AuthUserFile "{web}/sandi"
+Require valid-user
+ErrorDocument 401 /b/401.html
+--- c/.htaccess
+Order allow,deny
+Deny from all
+ErrorDocument 403 /c/403.php
+--- d/.htaccess
+Require all denied
+ErrorDocument 403 /d/403.html
+<Files 403.html>
+Require all granted
+</Files>
+--- e/.htaccess
+<Files *.html>
+Require all denied
+</Files>
+<Files y.txt>
+Require all denied
+</Files>
+ErrorDocument 403 /e/403.html
+--- minta
+/a/x.html
+	403 berkas a/403.html
+/a/403.html
+	403 berkas a/403.html
+/b/x.html | <WWW-Authenticate
+	401 berkas b/401.html | WWW-Authenticate: Basic realm="C"
+/c/x.php
+	403 php /c/403.php
+/d/x.html
+	403 berkas d/403.html
+/e/x.html
+	403 berkas e/403.html
+/e/y.txt
+	403
+
+=== Halaman pemeliharaan
+index.html index.php 403.html foto.png a/x.html
+--- .htaccess
+Order deny,allow
+Deny from all
+ErrorDocument 403 /403.html
+--- a/.htaccess
+ErrorDocument 404 default
+--- minta
+/
+	403 berkas 403.html
+/foto.png
+	403 berkas 403.html
+/index.php
+	403
+/a/x.html
+	403
+
+=== Halaman galat yang tetap tertutup
+a/x.html b/x.html b/rahasia.html c/x.html d/x.php d/y.txt lain.php
+--- sandi
+siti:{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=
+--- a/.htaccess
+Require all denied
+ErrorDocument 403 /b/rahasia.html
+--- b/.htaccess
+Require all denied
+ErrorDocument 403 /b/tidak-ada.html
+--- c/.htaccess
+Require all denied
+ErrorDocument 403 /.htaccess
+--- d/.htaccess
+Require all denied
+ErrorDocument 403 /d/x.php
+RewriteEngine On
+RewriteRule ^x\.php$ /b/rahasia.html [L]
+--- minta
+/a/x.html
+	403
+/b/x.html
+	403
+/c/x.html
+	403
+/d/z.php
+	403
+
+=== Pengguna di halaman galat
+a/x.php a/siti.php a/env.php a/galat.php galat.php b/x.txt b/index.php
+--- sandi
+siti:{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=
+--- a/.htaccess
+AuthType Basic
+AuthName C
+AuthUserFile "{web}/sandi"
+Require valid-user
+ErrorDocument 404 /a/galat.php
+RewriteEngine On
+RewriteCond %{ENV:REDIRECT_REMOTE_USER} siti
+RewriteRule ^env\.php$ /a/siti.php [L]
+RewriteRule ^x\.php$ /a/env.php [L]
+--- b/.htaccess
+AuthType Basic
+AuthName A
+AuthUserFile "{web}/sandi"
+Require valid-user
+ErrorDocument 401 /galat.php
+ErrorDocument 404 /galat.php
+FallbackResource disabled
+--- minta
+/a/tidak | Authorization: Basic c2l0aTp0ZXN0 | $REMOTE_USER | $REDIRECT_REMOTE_USER | $AUTH_TYPE
+	404 php /a/galat.php | REMOTE_USER=siti | REDIRECT_REMOTE_USER=(tidak ada) | AUTH_TYPE=Basic
+/a/x.php | Authorization: Basic c2l0aTp0ZXN0 | $REMOTE_USER | $REDIRECT_REMOTE_USER
+	200 php /a/env.php | REMOTE_USER=siti | REDIRECT_REMOTE_USER=(tidak ada)
+/b/x.txt | Authorization: Basic c2l0aTpzYWxhaA== | $REMOTE_USER | $AUTH_TYPE
+	401 php /galat.php | REMOTE_USER=(tidak ada) | AUTH_TYPE=(tidak ada)
+/b/tidak | Authorization: Basic c2l0aTp0ZXN0 | $REMOTE_USER | $REDIRECT_REMOTE_USER | $AUTH_TYPE
+	404 php /galat.php | REMOTE_USER=(tidak ada) | REDIRECT_REMOTE_USER=siti | AUTH_TYPE=(tidak ada)
+
+=== Alamat yang panjang
+a.txt
+--- .htaccess
+RewriteEngine On
+RewriteCond %{QUERY_STRING} !^((?!eval\().)*$
+RewriteRule ^ - [F]
+--- minta
+/a.txt?kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&
+	200 berkas a.txt
+/a.txt?kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&kata=biasa&eval(
+	403

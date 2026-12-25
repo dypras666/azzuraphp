@@ -130,6 +130,23 @@ func TestSambunganPHP(t *testing.T) {
 		time.Sleep(time.Duration(i) * time.Millisecond)
 		cek("/a")
 	}
+	// Selama masih ada sambungan yang disimpan, sapuannya harus sudah dijadwalkan. Sapuan bisa datang selagi pekerjanya ditunggu.
+	var g sync.WaitGroup
+	for range 3 {
+		g.Go(func() { cek("/lama") })
+	}
+	for range 500 {
+		s.sapuPHP(lamaSimpan)
+		s.kunciPHP.Lock()
+		tertinggal := len(s.php) > 0 && s.sapu == nil
+		s.kunciPHP.Unlock()
+		if tertinggal {
+			t.Error("sambungan yang disimpan tidak akan disapu")
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	g.Wait()
 	// Pekerja yang sambungannya ditutup sendiri, atau sudah waktunya diganti.
 	for range 5 {
 		cek("/putus")
@@ -154,10 +171,21 @@ func TestSambunganPHP(t *testing.T) {
 	}
 }
 
-// TestBadanTanpaSimpan: sambungan yang membawa isi permintaan tidak boleh dipakai lagi (CVE-2026-129289).
+// TestBadanTanpaSimpan: sambungan yang membawa isi permintaan hanya dipakai lagi kalau PHP-FPM-nya sudah diperbaiki (CVE-2026-129289).
 func TestBadanTanpaSimpan(t *testing.T) {
 	t.Parallel()
+	for _, x := range []struct {
+		jawab string
+		aman  bool
+	}{{"Content-Type: text/html\r\n\r\n8.3.38", true}, {"Content-Type: text/html\r\n\r\n8.3.36", false}, {"Status: 404 Not Found\r\nContent-Type: text/html\r\n\r\n8.3.38", false}} {
+		badanTanpaSimpan(t, x.jawab, x.aman)
+	}
+}
+
+func badanTanpaSimpan(t *testing.T, versi string, aman bool) {
 	s, _ := situsUji(t, 1, "web/index.php")
+	s.amanIsi.Store(nil)
+	var ditanya atomic.Int32
 	l, err := net.Listen("unix", s.soket)
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +200,7 @@ func TestBadanTanpaSimpan(t *testing.T) {
 			}
 			go func() {
 				defer c.Close()
-				mulai, tetap := false, false
+				mulai, tetap, param := false, false, ""
 				for k := make([]byte, 8); ; {
 					if _, err := io.ReadFull(c, k); err != nil {
 						return
@@ -182,11 +210,19 @@ func TestBadanTanpaSimpan(t *testing.T) {
 					_, _ = io.ReadFull(c, isi)
 					switch {
 					case k[1] == cgiMulai:
-						mulai, tetap = true, isi[2]&1 == 1
-						simpan <- tetap
+						mulai, tetap, param = true, isi[2]&1 == 1, ""
+					case k[1] == cgiParam:
+						param += string(isi)
 					case k[1] == cgiMasuk && n == 0 && mulai:
 						mulai = false
-						_, _ = c.Write(tambahRekaman(nil, cgiKeluar, []byte("Content-Type: text/plain\r\n\r\nok")))
+						jawab := "Content-Type: text/plain\r\n\r\nok"
+						if strings.Contains(param, "AZZURA_VERSI") {
+							ditanya.Add(1)
+							jawab = versi
+						} else {
+							simpan <- tetap
+						}
+						_, _ = c.Write(tambahRekaman(nil, cgiKeluar, []byte(jawab)))
 						_, _ = c.Write([]byte{1, cgiSelesai, 0, 1, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
 						if !tetap {
 							return
@@ -201,13 +237,16 @@ func TestBadanTanpaSimpan(t *testing.T) {
 		metode string
 		besar  int
 		mau    bool
-	}{{"GET", 0, true}, {"POST", 0, true}, {"POST", 5, false}, {"GET", 5, false}, {"POST", 8400, false}, {"POST", maksBadanRAM + 1, false}, {"GET", 0, true}} {
+	}{{"GET", 0, true}, {"POST", 0, true}, {"POST", maksBadanRAM + 1, false}, {"POST", 5, aman}, {"GET", 5, aman}, {"POST", 8400, aman}, {"POST", maksBadanRAM + 1, false}, {"GET", 0, true}} {
 		if r, isi := minta(t, x.metode, u+"/", strings.NewReader(strings.Repeat("A", x.besar))); r.StatusCode != 200 || isi != "ok" {
 			t.Errorf("%d %q", r.StatusCode, isi)
 		}
 		if y := <-simpan; y != x.mau {
 			t.Errorf("%s dengan %d byte: sambungannya disimpan %v", x.metode, x.besar, y)
 		}
+	}
+	if n := ditanya.Load(); n != 1 {
+		t.Errorf("versinya ditanyakan %d kali", n)
 	}
 }
 

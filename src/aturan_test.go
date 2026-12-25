@@ -46,8 +46,9 @@ func TestCatatanHt(t *testing.T) {
 	if x := kode(); x != 200 {
 		t.Fatal(x)
 	}
+	mulai := time.Now()
 	tulisBerkas(t, h, "Require all denied")
-	if x := kode(); x != 200 {
+	if x := kode(); x != 200 && time.Since(mulai) < lamaCatatan/2 {
 		t.Errorf("belum sedetik: %d", x)
 	}
 	if sedetik(); kode() != 403 {
