@@ -51,6 +51,10 @@ jobs:
           "$UJI_FPM" -v
           "$UJI_HTTPD" -v
 
+      # Banyak pengunjung dilayani bersamaan, jadi dicari juga data yang diubah berbarengan tanpa penjagaan.
+      - name: Cari balapan data
+        run: go test -race -count=1 ./src
+
       - name: Uji dan bangun
         # Uji dengan PHP-FPM dilewati kalau PHP-nya tidak ada, jadi dipastikan benar-benar jalan.
         run: |
