@@ -2,7 +2,7 @@
   {"sisi":"azzuraphp","php":"8.3.38","ms":{"Hitungan":127.17,"Array dan urut":748.68,"Teks dan regex":234.43,"JSON":393.9,"Objek dan fungsi":573.11,"Sidik SHA-256":551.76,"Kata sandi (bcrypt)":159.36}},
   {"sisi":"azzuraphp","php":"8.3.38","ms":{"Hitungan":126.82,"Array dan urut":749.16,"Teks dan regex":229.52,"JSON":391.08,"Objek dan fungsi":570,"Sidik SHA-256":550.23,"Kata sandi (bcrypt)":158.57}},
   {"sisi":"azzuraphp","php":"8.3.38","ms":{"Hitungan":127.03,"Array dan urut":755.71,"Teks dan regex":226.81,"JSON":389.8,"Objek dan fungsi":569.04,"Sidik SHA-256":550.62,"Kata sandi (bcrypt)":158.42}},
-  {"sisi":"Container nginx dan PHP-FPM","php":"8.3.38","ms":{"Hitungan":132.82,"Array dan urut":736.03,"Teks dan regex":236.55,"JSON":399.3,"Objek dan fungsi":507.08,"Sidik SHA-256":572.42,"Kata sandi (bcrypt)":184.92}},
-  {"sisi":"Container nginx dan PHP-FPM","php":"8.3.38","ms":{"Hitungan":133.18,"Array dan urut":738.4,"Teks dan regex":230.43,"JSON":400.14,"Objek dan fungsi":508.41,"Sidik SHA-256":578.12,"Kata sandi (bcrypt)":184.76}},
-  {"sisi":"Container nginx dan PHP-FPM","php":"8.3.38","ms":{"Hitungan":132.82,"Array dan urut":739.6,"Teks dan regex":234.88,"JSON":410.97,"Objek dan fungsi":509.32,"Sidik SHA-256":578.73,"Kata sandi (bcrypt)":184.57}}
+  {"sisi":"Container","php":"8.3.38","ms":{"Hitungan":132.82,"Array dan urut":736.03,"Teks dan regex":236.55,"JSON":399.3,"Objek dan fungsi":507.08,"Sidik SHA-256":572.42,"Kata sandi (bcrypt)":184.92}},
+  {"sisi":"Container","php":"8.3.38","ms":{"Hitungan":133.18,"Array dan urut":738.4,"Teks dan regex":230.43,"JSON":400.14,"Objek dan fungsi":508.41,"Sidik SHA-256":578.12,"Kata sandi (bcrypt)":184.76}},
+  {"sisi":"Container","php":"8.3.38","ms":{"Hitungan":132.82,"Array dan urut":739.6,"Teks dan regex":234.88,"JSON":410.97,"Objek dan fungsi":509.32,"Sidik SHA-256":578.73,"Kata sandi (bcrypt)":184.57}}
 ]

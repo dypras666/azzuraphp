@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="410" height="128" viewBox="0 0 410 128" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="410" height="212" viewBox="0 0 410 212" role="img">
 <title>Ruang di disk</title><style>
 text{font:13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#191919}
 .judul{font-size:14px;font-weight:600}.angka{font-weight:600}.redup{fill:#666;font-size:12px}
-.alas{fill:#fff;stroke:#e7e7e7}.kisi{stroke:#e7e7e7}.sumbu{stroke:#c2c2c2}.tunjuk{stroke:#949494;fill:none}
-.w1{fill:#257de0}.w2{fill:#f47230}.g{stroke-width:2;fill:none;stroke-linejoin:round;stroke-linecap:round}.g1{stroke:#257de0}.g2{stroke:#f47230}.titik{stroke:#fff;stroke-width:2}
-@media(prefers-color-scheme:dark){text{fill:#efefef}.redup{fill:#9c9c9c}.alas{fill:#0d1117;stroke:#303030}.kisi{stroke:#303030}.sumbu{stroke:#474747}.tunjuk{stroke:#757575}
-.w1{fill:#338ced}.w2{fill:#e76624}.g1{stroke:#338ced}.g2{stroke:#e76624}.titik{stroke:#0d1117}}
+.alas{fill:#fff;stroke:#e7e7e7}
+.w1{fill:#257de0}.w2{fill:#f47230}.w3{fill:#00b894}.w4{fill:#f2a600}
+@media(prefers-color-scheme:dark){text{fill:#efefef}.redup{fill:#9c9c9c}.alas{fill:#0d1117;stroke:#303030}
+.w1{fill:#338ced}.w2{fill:#e76624}.w3{fill:#00a888}.w4{fill:#d28e05}}
 </style>
-<rect class="alas" x=".5" y=".5" width="409" height="127" rx="8"/>
+<rect class="alas" x=".5" y=".5" width="409" height="211" rx="8"/>
 <text x="16" y="28" class="judul">Ruang di disk</text><text x="394" y="28" class="redup" text-anchor="end">MB</text>
-<text x="16" y="54">azzuraphp</text><path class="w1" d="M16 61h314.3a4 4 0 0 1 4 4v2a4 4 0 0 1 -4 4h-314.3z"><title>azzuraphp: 128 MB</title></path><text x="341.3" y="70.5" class="angka">128</text><text x="16" y="96">Container nginx dan PHP-FPM</text><path class="w2" d="M16 103h326a4 4 0 0 1 4 4v2a4 4 0 0 1 -4 4h-326z"><title>Container nginx dan PHP-FPM: 133 MB</title></path><text x="353" y="112.5" class="angka">133</text>
+<text x="16" y="54">azzuraphp</text><path class="w1" d="M16 61h307.9a4 4 0 0 1 4 4v2a4 4 0 0 1 -4 4h-307.9z"><title>azzuraphp: 126 MB</title></path><text x="334.9" y="70.5" class="angka">126</text><text x="16" y="96">nginx + PHP-FPM</text><path class="w2" d="M16 103h304.1a4 4 0 0 1 4 4v2a4 4 0 0 1 -4 4h-304.1z"><title>nginx + PHP-FPM: 124 MB</title></path><text x="331.1" y="112.5" class="angka">124</text><text x="16" y="138">nginx + azzuraphp</text><path class="w3" d="M16 145h312.3a4 4 0 0 1 4 4v2a4 4 0 0 1 -4 4h-312.3z"><title>nginx + azzuraphp: 127 MB</title></path><text x="339.3" y="154.5" class="angka">127</text><text x="16" y="180">Container</text><path class="w4" d="M16 187h326a4 4 0 0 1 4 4v2a4 4 0 0 1 -4 4h-326z"><title>Container: 133 MB</title></path><text x="353" y="196.5" class="angka">133</text>
 </svg>

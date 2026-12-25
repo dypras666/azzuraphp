@@ -1,6 +1,6 @@
 [
-  {"sisi":"Container nginx dan PHP-FPM","awal_mb":23,"ramai_mb":31.1,"sepi_mb":29.8,"proses_sepi":20},
-  {"sisi":"Container nginx dan PHP-FPM","awal_mb":23,"ramai_mb":31.1,"sepi_mb":29.8,"proses_sepi":20},
-  {"sisi":"azzuraphp","awal_mb":14,"ramai_mb":27.4,"sepi_mb":17.7,"proses_sepi":2},
-  {"sisi":"azzuraphp","awal_mb":14.1,"ramai_mb":27.2,"sepi_mb":17.6,"proses_sepi":2}
+  {"sisi":"azzuraphp","sepi_mb":14.2,"proses_sepi":2},
+  {"sisi":"nginx + PHP-FPM","sepi_mb":16.3,"proses_sepi":6},
+  {"sisi":"nginx + azzuraphp","sepi_mb":19.9,"proses_sepi":7},
+  {"sisi":"Container","sepi_mb":30,"proses_sepi":20}
 ]

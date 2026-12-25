@@ -21,7 +21,7 @@ Pelayannya memakai satu inti CPU untuk tiap delapan pekerja, karena kerja beratn
 
 ## Hasil ukur
 
-Aplikasi kasir PHP 8.3 dengan MariaDB di STB HG680P (4 inti Cortex-A53, RAM 2 GB), dibandingkan dengan image `serversideup/php:8.3-fpm-nginx-alpine` di Podman. Versi PHP dan jumlah pekerjanya sama.
+Aplikasi kasir PHP 8.3 dengan MariaDB di STB HG680P (4 inti Cortex-A53, RAM 2 GB). Pembandingnya nginx dan PHP-FPM di mesin yang sama, nginx di depan azzuraphp, dan image `serversideup/php:8.3-fpm-nginx-alpine` di Podman. Versi PHP dan jumlah pekerjanya sama.
 
 <p>
 <img src="uji/grafik/laju.svg" alt="Permintaan yang dilayani" width="410">
@@ -92,7 +92,7 @@ WantedBy=multi-user.target
 
 Dengan `KillMode=mixed`, permintaan yang sedang dikerjakan diselesaikan dulu sebelum layanannya berhenti. Variabel lingkungan di layanannya bisa dibaca PHP lewat `getenv()` dan `$_ENV`.
 
-Kalau MariaDB atau MySQL ada di mesin yang sama, isi alamat databasenya dengan `localhost`, bukan `127.0.0.1`. PHP lalu memakai soket Unix. Di aplikasi kasir tadi, CPU seluruh aplikasinya turun 7 sampai 14%.
+Kalau MariaDB atau MySQL ada di mesin yang sama, isi alamat databasenya dengan `localhost`, bukan `127.0.0.1`. PHP lalu memakai soket Unix. Di aplikasi kasir tadi, CPU seluruh aplikasinya turun 13 sampai 15%.
 
 ## Pilihan
 
