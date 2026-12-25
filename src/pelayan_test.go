@@ -391,7 +391,7 @@ func TestAntre(t *testing.T) {
 
 func TestPilihan(t *testing.T) {
 	d := t.TempDir()
-	for _, n := range []string{"laravel/public/index.php", "laravel/index.php", "wp/index.php", "statis/public/index.html", "lain/web/index.php", "kosong/src/a.php"} {
+	for _, n := range []string{"laravel/public/index.php", "laravel/index.php", "wp/index.php", "statis/public/index.html", "lain/web/index.php", "kosong/src/a.php", "cake/.htaccess", "cake/webroot/index.php", "laravel/.htaccess"} {
 		f := filepath.Join(d, filepath.FromSlash(n))
 		if err := errors.Join(os.MkdirAll(filepath.Dir(f), 0o755), os.WriteFile(f, nil, 0o644)); err != nil {
 			t.Fatal(err)
@@ -406,6 +406,9 @@ func TestPilihan(t *testing.T) {
 		{"wp", "wp", ""},
 		{"statis", "statis/public", ""},
 		{"-web web lain", "lain/web", ""},
+		{"cake", "cake", ""},
+		{"-web . laravel", "laravel", ""},
+		{"-web . cake", "cake", ""},
 		{"lain", "", "tidak ketemu index.php"},
 		{"-web web laravel", "", "folder web web tidak berisi index.php"},
 		{"-web ../wp laravel", "", "harus di dalam folder aplikasi"},

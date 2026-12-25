@@ -127,6 +127,7 @@ func bacaPilihan(arg []string) (*setelan, error) {
 }
 
 // folderWeb mencari folder yang dibuka ke pengunjung. Isinya harus punya halaman depan, supaya folder yang salah ketahuan dari awal.
+// .htaccess juga cukup, karena bisa meneruskan pengunjung ke folder lain, misalnya di CakePHP.
 func folderWeb(folder, web string) (string, error) {
 	calon := []string{"public", "."}
 	if web != "" {
@@ -135,10 +136,12 @@ func folderWeb(folder, web string) (string, error) {
 		}
 		calon = []string{web}
 	}
-	for _, d := range calon {
-		for _, n := range []string{"index.php", "index.html"} {
-			if st, err := os.Stat(filepath.Join(folder, d, n)); err == nil && st.Mode().IsRegular() {
-				return filepath.Join(folder, d), nil
+	for _, l := range [][]string{{"index.php", "index.html"}, {".htaccess"}} {
+		for _, d := range calon {
+			for _, n := range l {
+				if st, err := os.Stat(filepath.Join(folder, d, n)); err == nil && st.Mode().IsRegular() {
+					return filepath.Join(folder, d), nil
+				}
 			}
 		}
 	}
