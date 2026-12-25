@@ -373,10 +373,7 @@ func (p *putaran) langkah(uri string, sub bool) (t tujuan, ulang string) {
 // seaturan: kedua alamat diatur .htaccess dan bagian <Files> yang sama persis. Seperti di Apache, halaman galat yang begitu tetap
 // ditampilkan walaupun foldernya tertutup.
 func (p *putaran) seaturan(x *jejak) bool {
-	a, b := path.Base(x.nama), path.Base(p.nama)
-	if x.folder {
-		a = ""
-	}
+	a, b := x.nama[strings.LastIndexByte(x.nama, '/')+1:], path.Base(p.nama)
 	return !p.folder && slices.Equal(x.aturan, p.aturan) && kodePHP(a) == kodePHP(b) && !slices.ContainsFunc(p.aturan, func(y *aturan) bool {
 		return slices.ContainsFunc(y.bagian, func(z bagian) bool { return z.kena(a) != z.kena(b) })
 	})
@@ -420,7 +417,9 @@ func (p *putaran) akhiri() (t tujuan, ulang string) {
 			return false
 		}
 		simpan := *p
+		p.tamat = false // di Apache, END hanya berlaku di permintaan yang memasangnya: pencarian halaman depan adalah permintaan sendiri
 		t, ulang = p.langkah(uri, true)
+		p.tamat = simpan.tamat
 		if ulang != "" || t.status < 400 {
 			p.pengguna = cmp.Or(p.pengguna, simpan.pengguna) // sandinya sudah diperiksa di alamat yang diminta
 			return true
@@ -693,14 +692,14 @@ func (x *syarat) nilai(p *putaran, indukSemua bool) (h hasil) {
 
 // aksesLama adalah Order, Allow, dan Deny dari Apache 2.2. Bawaannya "Order deny,allow".
 type aksesLama struct {
-	salahSatu    bool // Satisfy any
-	urut         []urutAkses
+	salahSatu    []perMetode // Satisfy any
+	urut         []perMetode // "Order allow,deny": yang tidak disebut ditolak
 	boleh, tolak []sumber
 }
 
-type urutAkses struct {
+type perMetode struct {
 	batas *batas
-	tutup bool // "Order allow,deny": yang tidak disebut ditolak
+	nyala bool
 }
 
 type sumber struct {
@@ -708,17 +707,21 @@ type sumber struct {
 	cocok func(p *putaran) bool
 }
 
+// berlaku memberi isi perintah terakhir yang mengenai metode ini.
+func berlaku(l []perMetode, metode string) (h bool) {
+	for _, x := range l {
+		if x.batas.kena(metode) {
+			h = x.nyala
+		}
+	}
+	return h
+}
+
 func (a *aksesLama) izinkan(p *putaran) bool {
 	kena := func(l []sumber) bool {
 		return slices.ContainsFunc(l, func(x sumber) bool { return x.batas.kena(p.r.metode) && x.cocok(p) })
 	}
-	tutup := false
-	for _, x := range a.urut {
-		if x.batas.kena(p.r.metode) {
-			tutup = x.tutup
-		}
-	}
-	if tutup {
+	if berlaku(a.urut, p.r.metode) {
 		return kena(a.boleh) && !kena(a.tolak)
 	}
 	return kena(a.boleh) || !kena(a.tolak)
@@ -731,9 +734,10 @@ func (p *putaran) periksaAkses() int {
 		return 403
 	}
 	if a.lama != nil {
-		if b := a.lama.izinkan(p); b && a.lama.salahSatu {
+		satu := berlaku(a.lama.salahSatu, p.r.metode)
+		if b := a.lama.izinkan(p); b && satu {
 			return 0
-		} else if !b && !a.lama.salahSatu {
+		} else if !b && !satu {
 			return 403
 		}
 	}
@@ -868,7 +872,7 @@ func (p *putaran) halamanGalat(status int, isi string) tujuan {
 	}
 	uri, args, _ := strings.Cut(isi, "?")
 	at, ditolak := p.at, p.jejak
-	p.digalatkan = &ditolak
+	p.digalatkan, p.mandiri = &ditolak, true // yang tidak ada berkasnya tidak diserahkan ke index.php
 	t := p.jalankan(rapikan(uri), args, status)
 	if t.skrip == "" && t.berkas == "" { // halaman galatnya sendiri tidak ada atau tidak boleh dibuka
 		p.at = at

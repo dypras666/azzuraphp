@@ -138,7 +138,10 @@ func (p *pembaca) buka(teks string, lewati bool) error {
 		simpan := p.batas
 		p.batas = &batas{kecuali: nama == "limitexcept"}
 		for _, x := range l {
-			p.batas.metode = append(p.batas.metode, strings.ToUpper(x))
+			if x = strings.ToUpper(x); x == "HEAD" { // di Apache sama dengan GET
+				x = "GET"
+			}
+			p.batas.metode = append(p.batas.metode, x)
 		}
 		p.blok(nama, false)
 		p.batas = simpan
@@ -571,17 +574,19 @@ func (p *pembaca) aksesLama(nama string, l []string, a *aksesLama) error {
 	case "order":
 		switch strings.ToLower(strings.Join(l, " ")) {
 		case "deny,allow":
-			a.urut = append(a.urut, urutAkses{p.batas, false})
+			a.urut = append(a.urut, perMetode{p.batas, false})
 		case "allow,deny", "mutual-failure":
-			a.urut = append(a.urut, urutAkses{p.batas, true})
+			a.urut = append(a.urut, perMetode{p.batas, true})
 		default:
 			return fmt.Errorf("Order %s tidak dikenal", strings.Join(l, " "))
 		}
 		return nil
 	case "satisfy":
-		if a.salahSatu = strings.EqualFold(l[0], "any"); !a.salahSatu && !strings.EqualFold(l[0], "all") {
+		satu := strings.EqualFold(l[0], "any")
+		if !satu && !strings.EqualFold(l[0], "all") {
 			return errors.New("isi Satisfy harus All atau Any")
 		}
+		a.salahSatu = append(a.salahSatu, perMetode{p.batas, satu})
 		return nil
 	}
 	if !strings.EqualFold(l[0], "from") {

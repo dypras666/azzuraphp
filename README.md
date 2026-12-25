@@ -118,7 +118,7 @@ Batas lain yang sudah tetap:
 
 - Satu permintaan membawa paling banyak 32 KB alamat, kuki, dan kepala lain.
 - Kalau semua pekerja sibuk, 256 permintaan berikutnya antre paling lama satu menit.
-- Satu permintaan PHP berjalan paling lama lima menit, termasuk waktu mengirim jawabannya.
+- Satu permintaan PHP berjalan paling lama lima menit, termasuk waktu mengirim jawabannya dan pekerjaan sesudah `fastcgi_finish_request()`. Pekerjaan yang lebih lama sebaiknya dijalankan lewat cron.
 - Kiriman diputus kalau berhenti mengalir selama satu menit.
 - Kepala jawaban dari PHP, termasuk kukinya, paling banyak 32 KB. Lebih dari itu dijawab dengan status 502.
 - Sambungan yang terbuka bersamaan paling banyak dua kali angka `-memori`, misalnya 512 untuk 256 MB. Kalau penuh, yang sedang menganggur diputus lebih dulu.

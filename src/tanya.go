@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // skripTanya dijalankan PHP-FPM untuk hal yang hanya diketahui PHP: versinya, bentuk sandi yang tidak ada di pustaka Go, misalnya
@@ -63,10 +64,12 @@ func (s *situs) tanya(r *permintaan, isi ...[2]string) (jawab string, err error)
 
 // kirimanAman menjawab apakah sambungan yang membawa isi permintaan boleh dipakai lagi. Di PHP-FPM yang terbit sebelum 19 November
 // 2026, isi yang tidak dibaca skripnya sampai habis dikira permintaan baru, sehingga pengunjung bisa menjalankan kodenya sendiri
-// (CVE-2026-129289). Versinya ditanyakan sekali, saat kiriman pertama datang. Pemanggilnya sudah memegang satu tempat pekerja.
+// (CVE-2026-129289). Versinya ditanyakan sekali, saat kiriman pertama datang. Kalau gagal, ditanyakan lagi paling cepat semenit
+// kemudian. Pemanggilnya sudah memegang satu tempat pekerja.
 func (s *situs) kirimanAman(r *permintaan) bool {
-	if x := s.amanIsi.Load(); x != nil {
-		return *x
+	dulu := s.amanIsi.Load()
+	if dulu != nil && (dulu.lagi.IsZero() || time.Now().Before(dulu.lagi)) {
+		return dulu.aman
 	}
 	if runtime.GOOS != "linux" { // di sana semua sambungan memang hanya dipakai sekali
 		return false
@@ -75,9 +78,19 @@ func (s *situs) kirimanAman(r *permintaan) bool {
 	if err == errPergi || err == errSibuk {
 		return false // ditanyakan lagi di kiriman berikutnya
 	}
-	aman := err == nil && versiAman(versi)
-	s.amanIsi.Store(&aman)
-	return aman
+	x := &amanIsi{aman: err == nil && versiAman(versi)}
+	if err != nil {
+		if x.lagi = time.Now().Add(time.Minute); dulu == nil {
+			s.catat(r, "versi PHP tidak bisa ditanyakan: %v", err)
+		}
+	}
+	s.amanIsi.Store(x)
+	return x.aman
+}
+
+type amanIsi struct {
+	aman bool
+	lagi time.Time // kapan boleh ditanyakan lagi. Kosong kalau PHP sudah menjawab
 }
 
 // bentukVersi menerima 8.3.38 dan 8.3.38-1+deb13u1, bukan versi percobaan seperti 8.6.0RC1 dan 8.6.0-dev.

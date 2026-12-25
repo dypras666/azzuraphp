@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -177,15 +178,15 @@ func TestSambunganPHP(t *testing.T) {
 func TestBadanTanpaSimpan(t *testing.T) {
 	t.Parallel()
 	for _, x := range []struct {
-		jawab string
+		jawab string // kosong: pekerjanya mati saat pertama kali ditanya
 		aman  bool
-	}{{"Content-Type: text/html\r\n\r\n8.3.38", true}, {"Content-Type: text/html\r\n\r\n8.3.36", false}, {"Status: 404 Not Found\r\nContent-Type: text/html\r\n\r\n8.3.38", false}} {
+	}{{"Content-Type: text/html\r\n\r\n8.3.38", true}, {"Content-Type: text/html\r\n\r\n8.3.36", false}, {"Status: 404 Not Found\r\nContent-Type: text/html\r\n\r\n8.3.38", false}, {"", false}} {
 		badanTanpaSimpan(t, x.jawab, x.aman)
 	}
 }
 
 func badanTanpaSimpan(t *testing.T, versi string, aman bool) {
-	s, _ := situsUji(t, 1, "web/index.php")
+	s, log := situsUji(t, 1, "web/index.php")
 	s.amanIsi.Store(nil)
 	var ditanya atomic.Int32
 	l, err := net.Listen("unix", s.soket)
@@ -219,8 +220,10 @@ func badanTanpaSimpan(t *testing.T, versi string, aman bool) {
 						mulai = false
 						jawab := "Content-Type: text/plain\r\n\r\nok"
 						if strings.Contains(param, "AZZURA_VERSI") {
-							ditanya.Add(1)
-							jawab = versi
+							if ditanya.Add(1) == 1 && versi == "" {
+								return
+							}
+							jawab = cmp.Or(versi, "Content-Type: text/html\r\n\r\n8.3.38")
 						} else {
 							simpan <- tetap
 						}
@@ -249,6 +252,15 @@ func badanTanpaSimpan(t *testing.T, versi string, aman bool) {
 	}
 	if n := ditanya.Load(); n != 1 {
 		t.Errorf("versinya ditanyakan %d kali", n)
+	}
+	if n := strings.Count(log.String(), "versi PHP tidak bisa ditanyakan"); n > 1 || (n == 0) != strings.HasPrefix(versi, "Content-Type") {
+		t.Errorf("log: %s", log)
+	}
+	if versi == "" { // semenit kemudian
+		s.amanIsi.Store(&amanIsi{lagi: time.Now()})
+		if r, _ := minta(t, "POST", u+"/", strings.NewReader("A")); r.StatusCode != 200 || !<-simpan || ditanya.Load() != 2 {
+			t.Errorf("%d, versinya ditanyakan %d kali", r.StatusCode, ditanya.Load())
+		}
 	}
 }
 

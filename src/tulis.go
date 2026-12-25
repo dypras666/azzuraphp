@@ -196,7 +196,7 @@ func buatAturanTulis(s string, syarat []syaratTulis) (a aturanTulis, err error) 
 	if err != nil {
 		return a, err
 	}
-	samaBesar := false
+	samaBesar, diteruskan := false, false
 	a.status, a.syarat = 302, syarat
 	err = bacaTanda(l[2], func(nama, nilai string) error {
 		switch nama {
@@ -216,8 +216,10 @@ func buatAturanTulis(s string, syarat []syaratTulis) (a aturanTulis, err error) 
 			a.jawab = 403
 		case "g", "gone":
 			a.jawab = 410
-		case "l", "last", "pt", "passthrough":
+		case "l", "last":
 			a.terakhir = true
+		case "pt", "passthrough":
+			a.terakhir, diteruskan = true, true
 		case "n", "next":
 			a.ulangi = true
 		case "nc", "nocase":
@@ -264,6 +266,9 @@ func buatAturanTulis(s string, syarat []syaratTulis) (a aturanTulis, err error) 
 	})
 	if err != nil {
 		return a, err
+	}
+	if diteruskan { // di Apache, PT menghentikan aturan sebelum END sempat dicatat
+		a.tamat = false
 	}
 	b, bukan := strings.CutPrefix(l[0], "!")
 	a.bukan, a.ganti = bukan, l[1]

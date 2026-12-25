@@ -40,7 +40,7 @@ func situsUji(t *testing.T, pekerja int, isi ...string) (*situs, *catatanUji) {
 	}
 	log := &catatanUji{}
 	s := &situs{folder: filepath.ToSlash(filepath.Join(d, "web")), soket: filepath.Join(d, "s"), sementara: filepath.Join(d, "tmp"), maksUnggah: 100 << 20, pekerja: make(chan struct{}, pekerja), log: log}
-	s.amanIsi.Store(new(bool)) // PHP tiruan tidak ditanyai versinya
+	s.amanIsi.Store(new(amanIsi)) // PHP tiruan tidak ditanyai versinya
 	return s, log
 }
 
@@ -65,7 +65,7 @@ func (s *situs) lewat(t *testing.T, dari string, maks ...int) (alamat string) {
 	selesai := make(chan error, 1)
 	go func() { selesai <- p.layani() }()
 	t.Cleanup(func() {
-		p.hentikan(5 * time.Second)
+		p.hentikan(time.Minute) // disknya bisa sedang lambat
 		if err := <-selesai; err != nil || len(p.semua) > 0 {
 			t.Errorf("pelayan berhenti dengan %v, sambungan tertinggal %d", err, len(p.semua))
 		}

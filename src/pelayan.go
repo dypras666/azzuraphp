@@ -39,9 +39,9 @@ type situs struct {
 
 	kunciBuka sync.Mutex // selama membuka sambungan baru
 	kunciPHP  sync.Mutex
-	amanIsi   atomic.Pointer[bool] // hasil kirimanAman
-	php       []*sambunganPHP      // yang menganggur
-	bukaPHP   int                  // yang terbuka, termasuk yang sedang dipakai
+	amanIsi   atomic.Pointer[amanIsi] // hasil kirimanAman
+	php       []*sambunganPHP         // yang menganggur
+	bukaPHP   int                     // yang terbuka, termasuk yang sedang dipakai
 	sapu      *time.Timer
 
 	berkasTanya string     // letak skripTanya
