@@ -212,7 +212,8 @@ func TestCari(t *testing.T) {
 	t.Parallel()
 	s, _ := situsUji(t, 1, ".env", "web/index.php", "web/info.php", "web/aset/a.css", "web/.env", "web/.git/config", "web/blog/index.php", "web/blog/index.html",
 		"web/produk/index.html", "web/kode.phtml", "web/kode.php.bak", "web/Kode.PHP~", "web/lama.inc", "web/.well-known/acme-challenge/kunci", "web/.well-known/.rahasia",
-		"web/vendor/a/jalan.php", "web/vendor/a/a.js", "web/vendor/b/index.php", "web/aneh.php/isi.txt")
+		"web/vendor/a/jalan.php", "web/vendor/a/a.js", "web/vendor/b/index.php", "web/aneh.php/isi.txt",
+		"web/composer.json", "web/composer.lock", "web/auth.json", "web/vendor/composer/installed.json", "web/api/auth.json")
 	berkas := func(n string) tujuan {
 		return tujuan{berkas: filepath.Join(filepath.FromSlash(s.folder), filepath.FromSlash(n))}
 	}
@@ -228,6 +229,11 @@ func TestCari(t *testing.T) {
 		"/":                                 {skrip: "/index.php"},
 		"/index.php":                        {skrip: "/index.php"},
 		"/info.php":                         {skrip: "/info.php"},
+		"/composer.json":                    {status: 404},
+		"/composer.lock":                    {status: 404},
+		"/auth.json":                        {status: 404},
+		"/api/auth.json":                    berkas("api/auth.json"),
+		"/vendor/composer/installed.json":   {status: 404},
 		"/info.php/":                        {skrip: "/info.php", sisa: "/"},
 		"/info.php/a/b":                     {skrip: "/info.php", sisa: "/a/b"},
 		"/index.php/produk/1/":              {skrip: "/index.php", sisa: "/produk/1/"},
@@ -385,6 +391,53 @@ func TestPelayan(t *testing.T) {
 	if r := x.jawab(t, "POST"); r.StatusCode != 413 || !r.Close || !strings.Contains(log.String(), "POST /buat: kiriman lebih dari 100 MB") {
 		t.Errorf("%d %s", r.StatusCode, log)
 	}
+}
+
+// TestKirimanDitahan: pengunjung yang membuka banyak kiriman besar lalu menahannya tidak boleh memenuhi disk.
+func TestKirimanDitahan(t *testing.T) {
+	t.Parallel()
+	s, log := situsUji(t, 1, "web/index.php")
+	s.maksUnggah = 1 << 20
+	s.tiruFPM(t, func(w http.ResponseWriter, r *http.Request) {
+		n, err := io.Copy(io.Discard, r.Body)
+		fmt.Fprint(w, n, err)
+	})
+	u := s.buka(t)
+	const isi = 900 << 10
+	ditampung := func(mau int64) {
+		t.Helper()
+		for i := 0; s.ditampung.Load() != mau; i++ {
+			if time.Sleep(5 * time.Millisecond); i > 2000 {
+				t.Fatalf("yang ditampung %d, harusnya %d", s.ditampung.Load(), mau)
+			}
+		}
+	}
+	tahan := []mentah{}
+	for i := range kaliUnggah {
+		x := sambungMentah(t, u)
+		fmt.Fprintf(x, "POST /buat HTTP/1.1\r\nHost: a\r\nContent-Length: %d\r\n\r\n%s", isi+1, strings.Repeat("a", isi))
+		ditampung(int64(i+1) * isi)
+		tahan = append(tahan, x)
+	}
+	lebih := func() int {
+		r, _ := minta(t, "POST", u+"/buat", bytes.NewReader(make([]byte, 1<<20)))
+		return r.StatusCode
+	}
+	if k := lebih(); k != 503 || !strings.Contains(log.String(), "terlalu banyak kiriman besar") {
+		t.Errorf("%d %s", k, log)
+	}
+	ditampung(kaliUnggah * isi)
+	fmt.Fprint(tahan[0], "a") // yang sudah ditampung tetap bisa diselesaikan
+	if r := tahan[0].jawab(t, "POST"); r.StatusCode != 200 {
+		t.Errorf("%d", r.StatusCode)
+	}
+	if k := lebih(); k != 200 {
+		t.Errorf("tempatnya sudah ada lagi: %d", k)
+	}
+	for _, x := range tahan[1:] {
+		x.Close()
+	}
+	ditampung(0)
 }
 
 func TestJawaban(t *testing.T) {

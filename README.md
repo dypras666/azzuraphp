@@ -15,7 +15,7 @@ azzuraphp menjawab pengunjung, mengirim berkas statis, dan menyalakan PHP-FPM. P
 3. **Pekerja PHP** dinyalakan saat ada permintaan dan dihentikan setelah satu menit menganggur. Permintaan yang belum kebagian pekerja antre menurut urutan datangnya.
 4. **Kiriman besar** ditaruh di disk sampai lengkap, baru diserahkan ke PHP. Pengunjung yang lambat mengirim tidak menahan pekerja. Unduhan besar yang dibuat PHP tetap memakai satu pekerja selama diunduh.
 
-Yang tidak pernah dikirim ke pengunjung: berkas berawalan titik seperti `.env` dan `.git`, salinan kode seperti `config.php.bak`, dan skrip PHP di folder `vendor`.
+Yang tidak pernah dikirim ke pengunjung: berkas berawalan titik seperti `.env` dan `.git`, salinan kode seperti `config.php.bak`, skrip PHP di folder `vendor`, serta `composer.json`, `composer.lock`, dan `auth.json` milik Composer.
 
 OPcache menyala. `memory_limit` dan ukuran OPcache dihitung dari jatah RAM aplikasinya. Galat PHP masuk log, tidak terlihat pengunjung.
 
@@ -122,6 +122,7 @@ Batas lain yang sudah tetap:
 - Kalau semua pekerja sibuk, 256 permintaan berikutnya antre paling lama satu menit.
 - Satu permintaan PHP berjalan paling lama lima menit, termasuk waktu mengirim jawabannya dan pekerjaan sesudah `fastcgi_finish_request()`. Pekerjaan yang lebih lama sebaiknya dijalankan lewat cron. Pengecualiannya `wp-cron.php` milik WordPress.
 - Kiriman diputus kalau berhenti mengalir selama satu menit.
+- Semua kiriman yang sedang ditampung di disk paling banyak empat kali angka `-unggah`. Lebih dari itu dijawab dengan status 503.
 - Kepala jawaban dari PHP, termasuk kukinya, paling banyak 32 KB. Lebih dari itu dijawab dengan status 502.
 - Sambungan yang terbuka bersamaan paling banyak dua kali angka `-memori`, misalnya 512 untuk 256 MB. Kalau penuh, yang sedang menganggur diputus lebih dulu.
 
