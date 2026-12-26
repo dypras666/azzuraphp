@@ -146,3 +146,7 @@ UJI_FPM=/usr/sbin/php-fpm8.3 go test ./src
 ```
 
 Kalau `UJI_HTTPD` berisi letak program Apache, misalnya `/usr/sbin/apache2`, semua contoh aturan `.htaccess` dijalankan juga di Apache lalu hasilnya dibandingkan.
+
+## Tanya jawab
+
+Punya pertanyaan? Tulis di [Q&A](https://github.com/dypras666/azzuraphp/discussions/categories/q-a). Kalau menemukan kesalahan, laporkan di [Issues](https://github.com/dypras666/azzuraphp/issues).

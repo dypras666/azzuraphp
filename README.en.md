@@ -156,6 +156,10 @@ UJI_FPM=/usr/sbin/php-fpm8.3 go test ./src
 
 If `UJI_HTTPD` contains the path to Apache, for example `/usr/sbin/apache2`, all the `.htaccess` examples also run on Apache and the results are compared.
 
+## Questions and bugs
+
+Ask questions in [Q&A](https://github.com/dypras666/azzuraphp/discussions/categories/q-a), in English or Indonesian. Report bugs in the [issues](https://github.com/dypras666/azzuraphp/issues).
+
 ## Related
 
 [AzzuraPanel](https://github.com/dypras666/azzurapanel/blob/main/README.en.md) is a light server panel for the same kind of devices. azzuraphp is a separate program and is not built into the panel yet.
