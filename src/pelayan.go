@@ -22,6 +22,7 @@ const (
 	awalBadan    = 16 << 10 // yang dibaca dulu sebelum menyiapkan tempat untuk seluruhnya
 	maksAntre    = 256      // permintaan yang menunggu pekerja
 	maksTunggu   = time.Minute
+	kaliUnggah   = 4 // semua kiriman yang sedang ditampung di disk, dibanding batas satu kiriman
 	skripDepan   = "/index.php"
 )
 
@@ -31,6 +32,7 @@ type situs struct {
 	soket      string // soket PHP-FPM
 	sementara  string // tempat kiriman yang besar
 	maksUnggah int64  // satu kiriman
+	ditampung  atomic.Int64
 	log        io.Writer
 
 	pekerja    chan struct{} // satu tempat untuk tiap pekerja PHP
@@ -123,10 +125,23 @@ func (s *situs) layani(jalur string, j jejak) tujuan {
 		if path.Ext(jalur) == ".php" && j.st.biasa() && !strings.Contains(jalur, "/vendor/") {
 			return tujuan{skrip: jalur, sisa: j.sisa}
 		}
-	case j.st.biasa() && j.sisa == "":
+	case j.st.biasa() && j.sisa == "" && !s.berkasComposer(jalur):
 		return tujuan{berkas: j.nama}
 	}
 	return tujuan{status: 404}
+}
+
+// berkasComposer: daftar versi pustaka memudahkan mencari celahnya, dan auth.json berisi token. Keduanya ikut terbuka kalau folder
+// webnya sama dengan folder proyeknya.
+func (s *situs) berkasComposer(jalur string) bool {
+	switch folder, n := path.Split(jalur); n {
+	case "composer.json", "composer.lock":
+		return true
+	case "auth.json":
+		return s.berkasAda(folder + "composer.json")
+	default:
+		return strings.Contains(folder, "/vendor/composer/")
+	}
 }
 
 // cari meniru aturan yang lazim untuk PHP: berkasnya kalau ada, lalu isi foldernya, dan selain itu index.php di folder web.
@@ -337,8 +352,26 @@ var (
 type kiriman struct {
 	b       []byte
 	besar   *os.File
+	tampung *penampung // yang menulis besar
 	panjang int64
 	kolam   *bytes.Buffer
+}
+
+// penampung menulis kiriman ke disk. Jumlah semuanya dibatasi, supaya banyak kiriman yang sengaja ditahan tidak memenuhi disknya.
+type penampung struct {
+	s *situs
+	f *os.File
+	n int64
+}
+
+func (p *penampung) Write(b []byte) (int, error) {
+	n := int64(len(b))
+	if p.s.ditampung.Add(n) > kaliUnggah*p.s.maksUnggah {
+		p.s.ditampung.Add(-n)
+		return 0, errDitahan
+	}
+	p.n += n
+	return p.f.Write(b)
 }
 
 func (x *kiriman) buang() {
@@ -349,10 +382,14 @@ func (x *kiriman) buang() {
 	if x.besar != nil {
 		_ = x.besar.Close()
 		_ = os.Remove(x.besar.Name()) // Windows menolak menghapus berkas yang masih terbuka
+		x.tampung.s.ditampung.Add(-x.tampung.n)
 	}
 }
 
-var errBesar = errors.New("kirimannya terlalu besar")
+var (
+	errBesar   = errors.New("kirimannya terlalu besar")
+	errDitahan = errors.New("terlalu banyak kiriman besar yang belum selesai")
+)
 
 // badan membaca kiriman sampai habis sebelum memakai pekerja PHP, supaya pengunjung dengan sambungan lambat tidak menahan pekerja.
 // Yang besar ditaruh di disk, bukan di RAM.
@@ -392,12 +429,13 @@ func (s *situs) badan(r *permintaan) (x kiriman, err error) {
 		return x, err
 	}
 	_ = os.Remove(x.besar.Name()) // isinya hilang sendiri begitu berkasnya ditutup
-	if _, err = x.kolam.WriteTo(x.besar); err != nil {
+	x.tampung = &penampung{s: s, f: x.besar}
+	if _, err = x.kolam.WriteTo(x.tampung); err != nil {
 		return x, err
 	}
 	kolamIsi.Put(x.kolam) // sisanya langsung ke disk, dan bisa lama datangnya
 	x.kolam = nil
-	n, err = io.Copy(x.besar, isi)
+	n, err = io.Copy(x.tampung, isi)
 	if x.panjang += n; err != nil {
 		return x, err
 	}
@@ -484,9 +522,13 @@ func (s *situs) jalankan(j *jawaban, r *permintaan, t *tujuan) {
 	defer isi.buang()
 	if err != nil {
 		j.r.tutup = true // sisa kirimannya tidak dibaca, jadi sambungannya tidak bisa dipakai lagi
-		if err == errBesar {
+		switch err {
+		case errBesar:
 			gagal(413, "Kiriman terlalu besar.", "kiriman lebih dari %d MB", s.maksUnggah>>20)
-		} else {
+		case errDitahan:
+			j.kepala.pasang("Retry-After", "60")
+			gagal(503, pesanPenuh, "%v", err)
+		default:
 			gagal(400, "Kiriman terputus.", "kiriman terputus: %v", err)
 		}
 		return

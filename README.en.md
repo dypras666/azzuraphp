@@ -37,7 +37,7 @@ All the numbers and charts are in [uji/hasil.md](uji/hasil.md) (in Indonesian).
 3. **PHP workers** start when a request arrives and stop after one idle minute. Requests that don't get a worker yet wait in the order they arrived.
 4. **Large uploads** are kept on disk until complete, then passed to PHP, so a slow visitor doesn't hold a worker. A large download made by PHP still uses one worker until it finishes.
 
-These are never sent to visitors: files that start with a dot such as `.env` and `.git`, copies of code such as `config.php.bak`, and PHP scripts in the `vendor` folder.
+These are never sent to visitors: files that start with a dot such as `.env` and `.git`, copies of code such as `config.php.bak`, PHP scripts in the `vendor` folder, and Composer's `composer.json`, `composer.lock`, and `auth.json`.
 
 OPcache is on. `memory_limit` and the OPcache size are calculated from the RAM you give the app. PHP errors go to the log and are not shown to visitors.
 
@@ -106,6 +106,7 @@ You can also put PHP settings in a `.user.ini` file in the web folder. To change
 - When all workers are busy, the next 256 requests wait for up to one minute.
 - A PHP request can run for up to five minutes, including the time to send the response and any work after `fastcgi_finish_request()`. Run longer jobs with cron. WordPress's `wp-cron.php` is an exception.
 - An upload is cut off if no data arrives for one minute.
+- Uploads waiting on disk can take up to four times the `-unggah` value in total. Beyond that, new ones get a 503.
 - Response headers from PHP, including cookies, can be up to 32 KB. Anything larger returns a 502.
 - The number of open connections is limited to twice the `-memori` value, for example 512 for 256 MB. When it is full, idle connections are closed first.
 

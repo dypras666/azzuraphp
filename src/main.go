@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const Versi = "0.2.0"
+const Versi = "0.2.1"
 
 // namaPelayan menyebut Apache, karena WordPress dan aplikasi lain baru menulis .htaccess sendiri kalau melihat nama itu.
 const namaPelayan = "azzuraphp (Apache-compatible)"
